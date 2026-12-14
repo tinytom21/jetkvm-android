@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  JetKVM serves its UI over plain HTTP by default. Over Tailscale the traffic is
+  already encrypted end to end by WireGuard, so cleartext to the device is allowed.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,306 @@
+package io.github.tinytom21.jetpad.jetkvm
+
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import io.github.tinytom21.jetpad.jetkvm.SignalingProtocol.Incoming
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import org.webrtc.DataChannel
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpReceiver
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.VideoSink
+import org.webrtc.VideoTrack
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+
+/**
+ * One connection attempt to a JetKVM: signaling WebSocket + WebRTC peer connection.
+ *
+ * All work happens on a private handler thread. Results are reported through [Listener]
+ * (called on that thread). A connection is single-use: after [close] or a failure the
+ * owner creates a new one to reconnect.
+ */
+class KvmConnection(
+    private val address: String,
+    private val factory: PeerConnectionFactory,
+    private val httpClient: OkHttpClient,
+    private val videoSink: VideoSink,
+    private val listener: Listener,
+) {
+    interface Listener {
+        fun onDeviceVersion(version: String?)
+        fun onConnected()
+        fun onFailed(reason: String, retry: Boolean)
+        fun onRpcMessage(message: JSONObject)
+    }
+
+    private val thread = HandlerThread("jetpad-kvm").apply { start() }
+    private val handler = Handler(thread.looper)
+
+    private var webSocket: WebSocket? = null
+    private var peer: PeerConnection? = null
+    private var rpcChannel: DataChannel? = null
+    private var offerSent = false
+    private var remoteDescriptionSet = false
+    private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
+    private var finished = false
+    private var connected = false
+
+    fun start() = handler.post { openSignaling() }
+
+    fun close() = handler.post { finish(null, retry = false) }
+
+    /** Sends a JSON-RPC request on the "rpc" data channel. Returns false if it isn't open. */
+    fun sendRpc(method: String, params: JSONObject = JSONObject(), id: Int = nextRpcId++): Boolean {
+        val channel = rpcChannel ?: return false
+        if (channel.state() != DataChannel.State.OPEN) return false
+        val body = JSONObject().put("jsonrpc", "2.0").put("method", method).put("params", params).put("id", id)
+        return channel.send(DataChannel.Buffer(ByteBuffer.wrap(body.toString().toByteArray()), false))
+    }
+
+    private var nextRpcId = 1
+
+    // --- Signaling ------------------------------------------------------------------
+
+    private fun openSignaling() {
+        val url = try {
+            SignalingProtocol.signalingUrl(address)
+        } catch (e: IllegalArgumentException) {
+            finish("Invalid address", retry = false)
+            return
+        }
+        Log.i(TAG, "Connecting to $url")
+        val request = Request.Builder().url(url).build()
+        webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                handler.post { createPeerAndOffer() }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handler.post { onSignalingMessage(text) }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                handler.post {
+                    // The device closes signaling with "session expired" when a password is set.
+                    if (reason.contains("expired", ignoreCase = true)) {
+                        finish("This JetKVM needs a password, which Jetpad doesn't support yet", retry = false)
+                    } else if (!connected) {
+                        finish("The JetKVM closed the connection ($code ${reason.ifEmpty { "no reason" }})", retry = true)
+                    }
+                    // Once WebRTC is up, signaling closing on its own is harmless.
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                handler.post {
+                    if (!connected) finish("Can't reach the JetKVM: ${t.message ?: t.javaClass.simpleName}", retry = true)
+                }
+            }
+        })
+    }
+
+    private fun onSignalingMessage(text: String) {
+        if (finished) return
+        when (val message = try {
+            SignalingProtocol.decode(text)
+        } catch (e: Exception) {
+            Log.w(TAG, "Bad signaling message", e)
+            return
+        }) {
+            is Incoming.DeviceMetadata -> listener.onDeviceVersion(message.deviceVersion)
+            is Incoming.Answer -> peer?.setRemoteDescription(
+                sdpObserver("setRemoteDescription") {
+                    handler.post {
+                        remoteDescriptionSet = true
+                        pendingRemoteCandidates.forEach { peer?.addIceCandidate(it) }
+                        pendingRemoteCandidates.clear()
+                    }
+                },
+                SessionDescription(SessionDescription.Type.ANSWER, message.sdp),
+            )
+            is Incoming.IceCandidate -> {
+                val c = IceCandidate(message.candidate.sdpMid ?: "", message.candidate.sdpMLineIndex, message.candidate.candidate)
+                if (remoteDescriptionSet) peer?.addIceCandidate(c) else pendingRemoteCandidates += c
+            }
+            Incoming.Pong -> Unit
+            is Incoming.Unknown -> Log.d(TAG, "Ignoring signaling message: ${message.raw.take(200)}")
+        }
+    }
+
+    // --- WebRTC -----------------------------------------------------------------------
+
+    private fun createPeerAndOffer() {
+        if (finished) return
+        val config = PeerConnection.RTCConfiguration(emptyList()).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+        }
+        val pc = factory.createPeerConnection(config, peerObserver)
+        if (pc == null) {
+            finish("Couldn't start WebRTC", retry = false)
+            return
+        }
+        peer = pc
+
+        // We only receive video (no audio yet), and talk JSON-RPC over the "rpc" channel.
+        pc.addTransceiver(
+            MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
+        )
+        rpcChannel = pc.createDataChannel("rpc", DataChannel.Init()).also { it.registerObserver(rpcObserver(it)) }
+
+        pc.createOffer(sdpObserver("createOffer") { sdp ->
+            handler.post {
+                pc.setLocalDescription(sdpObserver("setLocalDescription") {
+                    // Give ICE a moment to gather so the offer already carries our candidates;
+                    // later ones are trickled.
+                    handler.postDelayed({ sendOffer() }, ICE_GATHER_WAIT_MS)
+                }, sdp)
+            }
+        }, MediaConstraints())
+    }
+
+    private fun sendOffer() {
+        if (finished || offerSent) return
+        val description = peer?.localDescription ?: return
+        offerSent = true
+        webSocket?.send(SignalingProtocol.encodeOffer(description.description))
+        // If WebRTC hasn't connected in a while, start over.
+        handler.postDelayed({ if (!connected) finish("Timed out setting up video", retry = true) }, CONNECT_TIMEOUT_MS)
+    }
+
+    private val peerObserver = object : PeerConnection.Observer {
+        override fun onIceCandidate(candidate: IceCandidate) {
+            handler.post {
+                if (offerSent) {
+                    webSocket?.send(
+                        SignalingProtocol.encodeCandidate(
+                            SignalingProtocol.Candidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)
+                        )
+                    )
+                }
+            }
+        }
+
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+            if (state == PeerConnection.IceGatheringState.COMPLETE) handler.post { sendOffer() }
+        }
+
+        override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
+            handler.post {
+                Log.i(TAG, "Peer connection: $state")
+                when (state) {
+                    PeerConnection.PeerConnectionState.CONNECTED -> {
+                        if (!connected) {
+                            connected = true
+                            listener.onConnected()
+                        }
+                    }
+                    PeerConnection.PeerConnectionState.DISCONNECTED -> handler.postDelayed({
+                        if (peer?.connectionState() == PeerConnection.PeerConnectionState.DISCONNECTED) {
+                            finish("Connection lost", retry = true)
+                        }
+                    }, DISCONNECT_GRACE_MS)
+                    PeerConnection.PeerConnectionState.FAILED -> finish("Connection lost", retry = true)
+                    else -> Unit
+                }
+            }
+        }
+
+        override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
+            (receiver.track() as? VideoTrack)?.addSink(videoSink)
+        }
+
+        override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
+        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
+        override fun onAddStream(stream: MediaStream) = Unit
+        override fun onRemoveStream(stream: MediaStream) = Unit
+        override fun onDataChannel(channel: DataChannel) = Unit
+        override fun onRenegotiationNeeded() = Unit
+    }
+
+    private fun rpcObserver(channel: DataChannel) = object : DataChannel.Observer {
+        override fun onBufferedAmountChange(previousAmount: Long) = Unit
+        override fun onStateChange() {
+            Log.i(TAG, "rpc channel: ${channel.state()}")
+        }
+
+        override fun onMessage(buffer: DataChannel.Buffer) {
+            val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+            val text = String(bytes, Charsets.UTF_8)
+            handler.post {
+                try {
+                    listener.onRpcMessage(JSONObject(text))
+                } catch (e: Exception) {
+                    Log.w(TAG, "Bad RPC message: ${text.take(200)}")
+                }
+            }
+        }
+    }
+
+    private fun sdpObserver(what: String, onSuccess: (SessionDescription) -> Unit) = object : SdpObserver {
+        override fun onCreateSuccess(sdp: SessionDescription) = onSuccess(sdp)
+        override fun onSetSuccess() = onSuccess(SessionDescription(SessionDescription.Type.OFFER, ""))
+        override fun onCreateFailure(error: String?) = fail(error)
+        override fun onSetFailure(error: String?) = fail(error)
+        private fun fail(error: String?) {
+            handler.post { finish("Video setup failed ($what: $error)", retry = true) }
+        }
+    }
+
+    // --- Teardown ---------------------------------------------------------------------
+
+    private fun finish(reason: String?, retry: Boolean) {
+        if (finished) return
+        finished = true
+        Log.i(TAG, "Closing: ${reason ?: "requested"}")
+        handler.removeCallbacksAndMessages(null)
+        try {
+            rpcChannel?.unregisterObserver()
+            rpcChannel?.close()
+            rpcChannel?.dispose()
+        } catch (_: Exception) {
+        }
+        rpcChannel = null
+        try {
+            peer?.dispose()
+        } catch (_: Exception) {
+        }
+        peer = null
+        webSocket?.close(1000, null)
+        webSocket = null
+        if (reason != null) listener.onFailed(reason, retry)
+        thread.quitSafely()
+    }
+
+    companion object {
+        private const val TAG = "KvmConnection"
+        private const val ICE_GATHER_WAIT_MS = 1500L
+        private const val CONNECT_TIMEOUT_MS = 15_000L
+        private const val DISCONNECT_GRACE_MS = 4_000L
+
+        fun httpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
+            .build()
+    }
+}
