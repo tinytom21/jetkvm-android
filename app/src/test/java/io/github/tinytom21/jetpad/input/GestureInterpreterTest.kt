@@ -166,4 +166,55 @@ class GestureInterpreterTest {
             260L to listOf(p(0, 200f, 100f)))
         assertEquals(listOf(ButtonUp(MouseButton.LEFT), GestureEnded), g.cancel())
     }
+
+    @Test
+    fun aBounceAfterLiftingDoesNotClickAgain() {
+        // Tap, then the thumb brushes the glass again 40 ms after lifting.
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)), 70L to emptyList(),
+            110L to listOf(p(0, 101f, 100f)), 130L to emptyList(),
+        )
+        assertEquals(1, a.count { it == Click(MouseButton.LEFT) })
+    }
+
+    @Test
+    fun aBounceAfterMovingDoesNotClick() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)), 50L to listOf(p(0, 200f, 100f)), 300L to emptyList(),
+            330L to listOf(p(0, 200f, 100f)), 350L to emptyList(),
+        )
+        assertFalse(a.any { it is Click })
+    }
+
+    @Test
+    fun realDoubleTapStillWorks() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)), 70L to emptyList(),
+            200L to listOf(p(0, 100f, 100f)), 260L to emptyList(),
+        )
+        assertEquals(2, a.count { it == Click(MouseButton.LEFT) })
+    }
+
+    @Test
+    fun liftWobbleIsUndone() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            100L to listOf(p(0, 300f, 100f)), // deliberate move
+            400L to listOf(p(0, 300f, 100f)), // resting on the target
+            460L to listOf(p(0, 306f, 108f)), // thumb rolls as it lifts
+            480L to emptyList(),
+        )
+        assertTrue(a.contains(GestureAction.UndoMovesAfter(400L)))
+    }
+
+    @Test
+    fun aFlickIsNotUndone() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            40L to listOf(p(0, 300f, 100f)),
+            70L to listOf(p(0, 600f, 100f)),
+            80L to emptyList(),
+        )
+        assertFalse(a.any { it is GestureAction.UndoMovesAfter })
+    }
 }

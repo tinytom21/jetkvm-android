@@ -12,11 +12,14 @@ class Trackpad(
     var x: Float = 0.5f,
     var y: Float = 0.5f,
 ) {
-    /** Overall speed multiplier (1 = the cursor moves as far as your finger on screen, when slow). */
-    var speed = 1.0f
+    /**
+     * Overall speed multiplier. At 1, a medium-speed drag moves the cursor as far as your
+     * finger moves over the picture.
+     */
+    var speed = 0.6f
 
-    /** How much faster flicks move the cursor than slow drags. 0 = no acceleration. */
-    var acceleration = 1.0f
+    /** How much faster flicks move the cursor than medium drags. 0 = no acceleration. */
+    var acceleration = 0.8f
 
     /**
      * Moves by a finger movement of ([dx], [dy]) phone pixels over [dtMs] milliseconds.
@@ -40,16 +43,25 @@ class Trackpad(
     fun hidX(): Int = (x * HID_MAX).toInt().coerceIn(0, HID_MAX)
     fun hidY(): Int = (y * HID_MAX).toInt().coerceIn(0, HID_MAX)
 
-    /** Slow movement 1:1 for precision; faster flicks travel further. */
+    /**
+     * Speed curve by finger velocity (phone px per ms):
+     * - very slow (< 0.15): half speed, for landing on small targets;
+     * - 0.15..0.4: ramps up to normal;
+     * - faster: flicks get a boost of up to 1 + 2 * [acceleration].
+     */
     private fun gain(distance: Float, dtMs: Long): Float {
-        if (acceleration <= 0f) return 1f
-        val velocity = distance / maxOf(dtMs, 1L) // phone px per ms
-        // Below ~0.3 px/ms (a careful drag) no boost; ramps up to 1 + 2.5 * acceleration.
-        val boost = ((velocity - 0.3f) / 2f).coerceIn(0f, 1f)
-        return 1f + min(boost * 2.5f * acceleration, 4f)
+        val velocity = distance / maxOf(dtMs, 1L)
+        return when {
+            velocity < SLOW -> PRECISION
+            velocity < NORMAL -> PRECISION + (1f - PRECISION) * (velocity - SLOW) / (NORMAL - SLOW)
+            else -> 1f + min((velocity - NORMAL) / 2f, 1f) * 2f * acceleration.coerceAtLeast(0f)
+        }
     }
 
     companion object {
         const val HID_MAX = 32767
+        private const val SLOW = 0.15f
+        private const val NORMAL = 0.4f
+        private const val PRECISION = 0.5f
     }
 }

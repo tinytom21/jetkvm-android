@@ -122,7 +122,6 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         }
     }
     val viewport by input.viewport.collectAsStateWithLifecycle()
-    val cursor by input.cursor.collectAsStateWithLifecycle()
     LaunchedEffect(viewport) { videoView.setViewport(viewport) }
     DisposableEffect(videoView) {
         viewModel.videoSink = videoView
@@ -145,10 +144,6 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     ) {
         AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
 
-        if (hasVideo && status is ConnectionStatus.Connected) {
-            CursorOverlay(viewSize, videoSize, viewport, cursor)
-        }
-
         val showStatus = !(status is ConnectionStatus.Connected && hasVideo)
         AnimatedVisibility(
             visible = showStatus,
@@ -170,38 +165,6 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         }
         HintBubble(hint)
     }
-}
-
-/** Draws the app's own cursor: it moves instantly, ahead of the (slightly delayed) video. */
-@Composable
-private fun CursorOverlay(viewSize: IntSize, videoSize: IntSize, viewport: Viewport, cursor: Pair<Float, Float>) {
-    if (viewSize == IntSize.Zero || videoSize == IntSize.Zero) return
-    val arrow = remember { cursorPath() }
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val r = ViewportMath.displayRect(
-            viewSize.width.toFloat(), viewSize.height.toFloat(),
-            videoSize.width.toFloat(), videoSize.height.toFloat(), viewport,
-        )
-        val (x, y) = ViewportMath.remoteToView(r, cursor.first, cursor.second)
-        translate(x, y) {
-            scale(density * 1.1f, pivot = Offset.Zero) {
-                drawPath(arrow, Color.Black, style = Stroke(width = 2.5f))
-                drawPath(arrow, Color.White)
-            }
-        }
-    }
-}
-
-/** A classic arrow pointer, tip at (0, 0), about 20 units tall. */
-private fun cursorPath() = Path().apply {
-    moveTo(0f, 0f)
-    lineTo(0f, 18f)
-    lineTo(4.5f, 13.8f)
-    lineTo(7.6f, 20.5f)
-    lineTo(10.4f, 19.3f)
-    lineTo(7.4f, 12.8f)
-    lineTo(13.2f, 12.8f)
-    close()
 }
 
 /** Turns Android touch events into [TouchPoint]s for the gesture interpreter. */

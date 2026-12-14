@@ -6,11 +6,18 @@ import org.junit.Test
 
 class TrackpadTest {
     @Test
-    fun slowMovementTracksTheFinger() {
-        val t = Trackpad(0.5f, 0.5f)
-        // Remote screen drawn 1920 px wide; a slow 96 px drag = 5% of the screen.
+    fun mediumMovementTracksTheFingerAtSpeedOne() {
+        val t = Trackpad(0.5f, 0.5f).apply { speed = 1f }
+        // Remote screen drawn 1920 px wide; a 96 px drag at 0.4 px/ms = 5% of the screen.
+        t.move(96f, 0f, dtMs = 240, pixelsPerRemoteX = 1920f, pixelsPerRemoteY = 1080f)
+        assertEquals(0.55f, t.x, 0.002f)
+    }
+
+    @Test
+    fun verySlowMovementIsFinerForSmallTargets() {
+        val t = Trackpad(0.5f, 0.5f).apply { speed = 1f }
         t.move(96f, 0f, dtMs = 1000, pixelsPerRemoteX = 1920f, pixelsPerRemoteY = 1080f)
-        assertEquals(0.55f, t.x, 0.001f)
+        assertEquals(0.525f, t.x, 0.001f)
     }
 
     @Test
@@ -22,8 +29,8 @@ class TrackpadTest {
 
     @Test
     fun zoomedInMovesFiner() {
-        val fit = Trackpad(0.5f, 0.5f).apply { move(100f, 0f, 1000, 1920f, 1080f) }
-        val zoomed = Trackpad(0.5f, 0.5f).apply { move(100f, 0f, 1000, 1920f * 3, 1080f * 3) }
+        val fit = Trackpad(0.5f, 0.5f).apply { move(100f, 0f, 200, 1920f, 1080f) }
+        val zoomed = Trackpad(0.5f, 0.5f).apply { move(100f, 0f, 200, 1920f * 3, 1080f * 3) }
         assertEquals((fit.x - 0.5f) / 3f, zoomed.x - 0.5f, 0.0001f)
     }
 

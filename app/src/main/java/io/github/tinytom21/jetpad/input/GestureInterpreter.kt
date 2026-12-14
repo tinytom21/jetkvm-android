@@ -6,7 +6,13 @@ import kotlin.math.hypot
 /** What a gesture means for the remote computer or the view. */
 sealed interface GestureAction {
     /** Trackpad movement in phone pixels. */
-    data class MoveCursor(val dx: Float, val dy: Float, val dtMs: Long) : GestureAction
+    data class MoveCursor(val dx: Float, val dy: Float, val dtMs: Long, val timeMs: Long = 0) : GestureAction
+
+    /**
+     * Put the cursor back where it was at [timeMs]: undoes the small wobble a thumb makes as
+     * it lifts off the glass, so the cursor stays where it was aimed.
+     */
+    data class UndoMovesAfter(val timeMs: Long) : GestureAction
 
     /** Direct-touch: put the cursor under this view point. */
     data class PointAt(val x: Float, val y: Float) : GestureAction
@@ -45,12 +51,18 @@ data class TouchPoint(val id: Int, val x: Float, val y: Float)
  * Once a gesture has used several fingers it stays that kind until every finger is lifted,
  * so lifting fingers one at a time doesn't suddenly move the cursor.
  *
+ * A touch that starts within [bounceMs] of the previous lift is treated as a bounce (a thumb
+ * briefly touching again as it lifts): it can still move the cursor but never clicks.
+ *
  * Pure logic (no Android types), so it is unit-tested.
  */
 class GestureInterpreter(
     private val touchSlop: Float = 24f,
     private val tapTimeoutMs: Long = 250,
     private val doubleTapWindowMs: Long = 300,
+    private val bounceMs: Long = 80,
+    private val liftWindowMs: Long = 80,
+    private val liftWobblePx: Float = 36f,
 ) {
     var directTouch = false
 
@@ -68,6 +80,11 @@ class GestureInterpreter(
     private var lastTapUpTime = -10_000L
     private var secondTapCandidate = false
     private var dragging = false
+    private var lastGestureEndTime = -10_000L
+    private var bounce = false
+
+    // Recent single-finger positions, to measure the wobble as the finger lifts.
+    private val recent = ArrayDeque<Triple<Long, Float, Float>>()
 
     // Two-finger state.
     private var lastSpan = 0f
@@ -133,6 +150,8 @@ class GestureInterpreter(
         maxFingers = 0
         start.clear()
         last.clear()
+        recent.clear()
+        lastGestureEndTime = lastTime
         return out
     }
 
@@ -145,7 +164,10 @@ class GestureInterpreter(
         start.clear()
         last.clear()
         points.forEach { start[it.id] = it; last[it.id] = it }
-        secondTapCandidate = mode == Mode.ONE && timeMs - lastTapUpTime <= doubleTapWindowMs
+        bounce = timeMs - lastGestureEndTime < bounceMs
+        secondTapCandidate = !bounce && mode == Mode.ONE && timeMs - lastTapUpTime <= doubleTapWindowMs
+        recent.clear()
+        if (mode == Mode.ONE) recent.addLast(Triple(timeMs, points[0].x, points[0].y))
         if (mode == Mode.ONE && directTouch) {
             out += GestureAction.PointAt(points[0].x, points[0].y)
         }
@@ -155,6 +177,8 @@ class GestureInterpreter(
     private fun oneFinger(p: TouchPoint, timeMs: Long, out: MutableList<GestureAction>) {
         val s = start[p.id] ?: return
         val prev = last[p.id] ?: p
+        recent.addLast(Triple(timeMs, p.x, p.y))
+        while (recent.size > 2 && recent[1].first <= timeMs - liftWindowMs) recent.removeFirst()
         if (!moved && hypot(p.x - s.x, p.y - s.y) > touchSlop) {
             moved = true
             // Double-tap then drag (or any drag in direct-touch mode) holds the left button.
@@ -169,7 +193,7 @@ class GestureInterpreter(
         } else {
             val dx = p.x - prev.x
             val dy = p.y - prev.y
-            if (dx != 0f || dy != 0f) out += GestureAction.MoveCursor(dx, dy, timeMs - lastTime)
+            if (dx != 0f || dy != 0f) out += GestureAction.MoveCursor(dx, dy, timeMs - lastTime, timeMs)
         }
     }
 
@@ -197,7 +221,9 @@ class GestureInterpreter(
 
     private fun endGesture(timeMs: Long, out: MutableList<GestureAction>) {
         val quick = timeMs - downTime <= tapTimeoutMs
+        liftWobble(timeMs)?.let { out += it }
         when {
+            bounce && !dragging -> Unit // a bounce never clicks
             dragging -> {
                 out += GestureAction.ButtonUp(MouseButton.LEFT)
                 dragging = false
@@ -216,6 +242,19 @@ class GestureInterpreter(
         maxFingers = 0
         start.clear()
         last.clear()
+        recent.clear()
+        lastGestureEndTime = timeMs
+    }
+
+    /** If the finger only wobbled a little just before lifting, undo that last bit. */
+    private fun liftWobble(timeMs: Long): GestureAction? {
+        if (mode != Mode.ONE || !moved || directTouch || recent.size < 2) return null
+        val cutoff = timeMs - liftWindowMs
+        val anchor = recent.lastOrNull { it.first <= cutoff } ?: return null
+        val end = recent.last()
+        if (end.first <= anchor.first) return null
+        val wobble = hypot(end.second - anchor.second, end.third - anchor.third)
+        return if (wobble > 0f && wobble < liftWobblePx) GestureAction.UndoMovesAfter(anchor.first) else null
     }
 
     private fun resetMultiFinger(points: List<TouchPoint>) {

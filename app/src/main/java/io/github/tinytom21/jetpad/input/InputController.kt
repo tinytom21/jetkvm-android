@@ -26,6 +26,9 @@ class InputController(
     private val _cursor = MutableStateFlow(Pair(trackpad.x, trackpad.y))
     val cursor: StateFlow<Pair<Float, Float>> = _cursor.asStateFlow()
 
+    // Cursor position before each recent move (move time, x, y), for UndoMovesAfter.
+    private val history = ArrayDeque<Triple<Long, Float, Float>>()
+
     private var viewW = 0f
     private var viewH = 0f
     private var videoW = 0f
@@ -58,6 +61,8 @@ class InputController(
         if (!ready) return
         for (a in actions) when (a) {
             is GestureAction.MoveCursor -> {
+                history.addLast(Triple(a.timeMs, trackpad.x, trackpad.y))
+                if (history.size > 64) history.removeFirst()
                 val r = rect()
                 trackpad.move(a.dx, a.dy, a.dtMs, r.width, r.height)
                 cursorMoved(follow = true)
@@ -67,6 +72,13 @@ class InputController(
                 trackpad.moveTo(nx, ny)
                 cursorMoved(follow = false)
             }
+            is GestureAction.UndoMovesAfter -> {
+                val before = history.firstOrNull { it.first > a.timeMs }
+                if (before != null) {
+                    trackpad.moveTo(before.second, before.third)
+                    cursorMoved(follow = true)
+                }
+            }
             is GestureAction.Click -> mouse.click(a.button)
             is GestureAction.ButtonDown -> mouse.press(a.button)
             is GestureAction.ButtonUp -> mouse.release(a.button)
@@ -74,7 +86,10 @@ class InputController(
             is GestureAction.ZoomPan -> _viewport.value = ViewportMath.zoomAndPan(
                 viewW, viewH, videoW, videoH, _viewport.value, a.factor, a.focusX, a.focusY, a.panX, a.panY,
             )
-            GestureAction.GestureEnded -> onViewportSettled(_viewport.value)
+            GestureAction.GestureEnded -> {
+                history.clear()
+                onViewportSettled(_viewport.value)
+            }
         }
     }
 
