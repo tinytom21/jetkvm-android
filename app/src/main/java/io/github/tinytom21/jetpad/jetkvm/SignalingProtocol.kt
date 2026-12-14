@@ -85,4 +85,11 @@ object SignalingProtocol {
         require(a.isNotEmpty()) { "Address is empty" }
         return (if (secure) "wss://" else "ws://") + a + SIGNALING_PATH
     }
+
+    /** The Origin a browser would send for a page on the same device: ws://h/x -> http://h. */
+    fun originFor(signalingUrl: String): String {
+        val secure = signalingUrl.startsWith("wss://")
+        val host = signalingUrl.substringAfter("://").substringBefore('/')
+        return (if (secure) "https://" else "http://") + host
+    }
 }

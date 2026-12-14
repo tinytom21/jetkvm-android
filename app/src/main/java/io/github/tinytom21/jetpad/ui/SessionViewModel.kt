@@ -1,7 +1,7 @@
 package io.github.tinytom21.jetpad.ui
 
 import android.app.Application
-import android.util.Log
+import io.github.tinytom21.jetpad.AppLog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.tinytom21.jetpad.data.DeviceStore
@@ -59,6 +59,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Start (or restart) connecting to the saved device, retrying until [disconnect]. */
     fun connect() {
+        AppLog.i(TAG, "Connect requested")
         wanted = true
         attempt = 0
         retryJob?.cancel()
@@ -66,6 +67,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
+        if (wanted) AppLog.i(TAG, "Disconnect requested")
         wanted = false
         retryJob?.cancel()
         connection?.close()
@@ -99,7 +101,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             override fun onRpcMessage(message: JSONObject) {
-                Log.d(TAG, "rpc: ${message.toString().take(300)}")
+                AppLog.d(TAG, "rpc: ${message.toString().take(300)}")
             }
         })
         connection = c
@@ -107,6 +109,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun handleFailure(reason: String, retry: Boolean) {
+        AppLog.w(TAG, "Connection failed: $reason (retry=$retry)")
         connection = null
         if (!wanted) return
         if (!retry) {

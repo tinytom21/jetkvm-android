@@ -67,4 +67,12 @@ class SignalingProtocolTest {
             SignalingProtocol.signalingUrl("https://jetkvm.tail1234.ts.net/devices"))
         assertEquals("ws://[fd7a::1]:8080/webrtc/signaling/client", SignalingProtocol.signalingUrl("[fd7a::1]:8080"))
     }
+
+    @Test
+    fun originMatchesTheDeviceLikeABrowserWould() {
+        assertEquals("http://jetkvm", SignalingProtocol.originFor("ws://jetkvm/webrtc/signaling/client"))
+        assertEquals("https://jetkvm.tail1234.ts.net",
+            SignalingProtocol.originFor("wss://jetkvm.tail1234.ts.net/webrtc/signaling/client"))
+        assertEquals("http://[fd7a::1]:8080", SignalingProtocol.originFor("ws://[fd7a::1]:8080/webrtc/signaling/client"))
+    }
 }

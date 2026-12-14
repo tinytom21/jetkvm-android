@@ -19,6 +19,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import io.github.tinytom21.jetpad.AppLog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,7 +73,11 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
             keepScreenOn = true
             init(viewModel.eglBase.eglBaseContext)
             setViewport(viewModel.store.viewport)
-            onFirstFrame = { hasVideo = true }
+            onFirstFrame = {
+                AppLog.i("SessionScreen", "First video frame")
+                hasVideo = true
+            }
+            onVideoSizeChanged = { w, h -> AppLog.i("SessionScreen", "Remote screen is ${w}x$h") }
         }
     }
     DisposableEffect(videoView) {
@@ -102,7 +108,12 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            StatusCard(status, onRetry = { viewModel.connect() }, onChangeDevice = exit)
+            StatusCard(
+                status,
+                onRetry = { viewModel.connect() },
+                onChangeDevice = exit,
+                onCopyLog = { AppLog.copyToClipboard(context) },
+            )
         }
 
         ConnectedHint(visible = status is ConnectionStatus.Connected && hasVideo)
@@ -110,7 +121,12 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
 }
 
 @Composable
-private fun StatusCard(status: ConnectionStatus, onRetry: () -> Unit, onChangeDevice: () -> Unit) {
+private fun StatusCard(
+    status: ConnectionStatus,
+    onRetry: () -> Unit,
+    onChangeDevice: () -> Unit,
+    onCopyLog: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .safeDrawingPadding()
@@ -137,6 +153,7 @@ private fun StatusCard(status: ConnectionStatus, onRetry: () -> Unit, onChangeDe
                 Text(status.reason, color = Color.White)
                 Text("Trying again in ${status.seconds}s", color = Color.LightGray)
                 OutlinedButton(onClick = onChangeDevice) { Text("Change JetKVM") }
+                TextButton(onClick = onCopyLog) { Text("Copy debug log") }
             }
             is ConnectionStatus.Failed -> {
                 Text(status.reason, color = Color.White)
@@ -144,6 +161,7 @@ private fun StatusCard(status: ConnectionStatus, onRetry: () -> Unit, onChangeDe
                     Button(onClick = onRetry) { Text("Try again") }
                     OutlinedButton(onClick = onChangeDevice) { Text("Change JetKVM") }
                 }
+                TextButton(onClick = onCopyLog) { Text("Copy debug log") }
             }
         }
     }

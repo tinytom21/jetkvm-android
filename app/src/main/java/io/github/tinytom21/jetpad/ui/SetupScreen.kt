@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.TextButton
+import io.github.tinytom21.jetpad.AppLog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -76,6 +78,8 @@ fun SetupScreen(
                 Text("Connect")
             }
             if (crashReport != null) CrashCard(crashReport, onDismissCrash)
+            val context = LocalContext.current
+            TextButton(onClick = { AppLog.copyToClipboard(context) }) { Text("Copy debug log") }
         }
     }
 }

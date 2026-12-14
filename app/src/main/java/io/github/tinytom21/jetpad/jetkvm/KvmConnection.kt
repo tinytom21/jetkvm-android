@@ -2,7 +2,7 @@ package io.github.tinytom21.jetpad.jetkvm
 
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
+import io.github.tinytom21.jetpad.AppLog
 import io.github.tinytom21.jetpad.jetkvm.SignalingProtocol.Incoming
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -82,10 +82,15 @@ class KvmConnection(
             finish("Invalid address", retry = false)
             return
         }
-        Log.i(TAG, "Connecting to $url")
-        val request = Request.Builder().url(url).build()
+        AppLog.i(TAG, "Connecting to $url")
+        // Send the same Origin a browser on the JetKVM's own page would send.
+        val request = Request.Builder()
+            .url(url)
+            .header("Origin", SignalingProtocol.originFor(url))
+            .build()
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                AppLog.i(TAG, "Signaling connected (HTTP ${response.code})")
                 handler.post { createPeerAndOffer() }
             }
 
@@ -94,6 +99,7 @@ class KvmConnection(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                AppLog.i(TAG, "Signaling closing: $code $reason")
                 webSocket.close(1000, null)
                 handler.post {
                     // The device closes signaling with "session expired" when a password is set.
@@ -107,8 +113,23 @@ class KvmConnection(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                // The device's error page usually says why it refused, so keep it.
+                val code = response?.code
+                val body = try {
+                    response?.peekBody(2048)?.string()?.trim()?.take(300)
+                } catch (_: Exception) {
+                    null
+                }
+                AppLog.w(TAG, "Signaling failed: ${t.message}; HTTP $code; " +
+                    "headers=${response?.headers?.toMultimap()}; body=$body", t)
                 handler.post {
-                    if (!connected) finish("Can't reach the JetKVM: ${t.message ?: t.javaClass.simpleName}", retry = true)
+                    if (connected) return@post
+                    if (code == 401 || code == 403) {
+                        val why = body?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""
+                        finish("The JetKVM refused the connection (HTTP $code)$why", retry = false)
+                    } else {
+                        finish("Can't reach the JetKVM: ${t.message ?: t.javaClass.simpleName}", retry = true)
+                    }
                 }
             }
         })
@@ -119,26 +140,33 @@ class KvmConnection(
         when (val message = try {
             SignalingProtocol.decode(text)
         } catch (e: Exception) {
-            Log.w(TAG, "Bad signaling message", e)
+            AppLog.w(TAG, "Bad signaling message: ${text.take(200)}", e)
             return
         }) {
-            is Incoming.DeviceMetadata -> listener.onDeviceVersion(message.deviceVersion)
-            is Incoming.Answer -> peer?.setRemoteDescription(
-                sdpObserver("setRemoteDescription") {
-                    handler.post {
-                        remoteDescriptionSet = true
-                        pendingRemoteCandidates.forEach { peer?.addIceCandidate(it) }
-                        pendingRemoteCandidates.clear()
-                    }
-                },
-                SessionDescription(SessionDescription.Type.ANSWER, message.sdp),
-            )
+            is Incoming.DeviceMetadata -> {
+                AppLog.i(TAG, "JetKVM version ${message.deviceVersion}")
+                listener.onDeviceVersion(message.deviceVersion)
+            }
+            is Incoming.Answer -> {
+                AppLog.i(TAG, "Got answer (${message.sdp.length} bytes)")
+                peer?.setRemoteDescription(
+                    sdpObserver("setRemoteDescription") {
+                        handler.post {
+                            remoteDescriptionSet = true
+                            pendingRemoteCandidates.forEach { peer?.addIceCandidate(it) }
+                            pendingRemoteCandidates.clear()
+                        }
+                    },
+                    SessionDescription(SessionDescription.Type.ANSWER, message.sdp),
+                )
+            }
             is Incoming.IceCandidate -> {
+                AppLog.d(TAG, "Remote candidate: ${message.candidate.candidate}")
                 val c = IceCandidate(message.candidate.sdpMid ?: "", message.candidate.sdpMLineIndex, message.candidate.candidate)
                 if (remoteDescriptionSet) peer?.addIceCandidate(c) else pendingRemoteCandidates += c
             }
             Incoming.Pong -> Unit
-            is Incoming.Unknown -> Log.d(TAG, "Ignoring signaling message: ${message.raw.take(200)}")
+            is Incoming.Unknown -> AppLog.d(TAG, "Ignoring signaling message: ${message.raw.take(200)}")
         }
     }
 
@@ -180,6 +208,8 @@ class KvmConnection(
         if (finished || offerSent) return
         val description = peer?.localDescription ?: return
         offerSent = true
+        AppLog.i(TAG, "Sending offer (${description.description.length} bytes, " +
+            "${description.description.lines().count { it.startsWith("a=candidate") }} candidates)")
         webSocket?.send(SignalingProtocol.encodeOffer(description.description))
         // If WebRTC hasn't connected in a while, start over.
         handler.postDelayed({ if (!connected) finish("Timed out setting up video", retry = true) }, CONNECT_TIMEOUT_MS)
@@ -204,7 +234,7 @@ class KvmConnection(
 
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
             handler.post {
-                Log.i(TAG, "Peer connection: $state")
+                AppLog.i(TAG, "Peer connection: $state")
                 when (state) {
                     PeerConnection.PeerConnectionState.CONNECTED -> {
                         if (!connected) {
@@ -240,7 +270,7 @@ class KvmConnection(
     private fun rpcObserver(channel: DataChannel) = object : DataChannel.Observer {
         override fun onBufferedAmountChange(previousAmount: Long) = Unit
         override fun onStateChange() {
-            Log.i(TAG, "rpc channel: ${channel.state()}")
+            AppLog.i(TAG, "rpc channel: ${channel.state()}")
         }
 
         override fun onMessage(buffer: DataChannel.Buffer) {
@@ -250,7 +280,7 @@ class KvmConnection(
                 try {
                     listener.onRpcMessage(JSONObject(text))
                 } catch (e: Exception) {
-                    Log.w(TAG, "Bad RPC message: ${text.take(200)}")
+                    AppLog.w(TAG, "Bad RPC message: ${text.take(200)}")
                 }
             }
         }
@@ -262,6 +292,7 @@ class KvmConnection(
         override fun onCreateFailure(error: String?) = fail(error)
         override fun onSetFailure(error: String?) = fail(error)
         private fun fail(error: String?) {
+            AppLog.w(TAG, "$what failed: $error")
             handler.post { finish("Video setup failed ($what: $error)", retry = true) }
         }
     }
@@ -271,7 +302,7 @@ class KvmConnection(
     private fun finish(reason: String?, retry: Boolean) {
         if (finished) return
         finished = true
-        Log.i(TAG, "Closing: ${reason ?: "requested"}")
+        AppLog.i(TAG, "Closing: ${reason ?: "requested"}")
         handler.removeCallbacksAndMessages(null)
         try {
             rpcChannel?.unregisterObserver()
