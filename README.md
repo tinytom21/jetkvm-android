@@ -14,8 +14,9 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 1 – Connect and show the remote screen | ✅ |
 | 2 – Trackpad gestures | ✅ |
 | 3 – Keyboard, key strip, volume-button menu | ✅ |
-| 4 – Magnifier and boot panel | ✅ needs real-device testing |
-| 5 – OS Services: clipboard both ways | next |
+| 4 – Magnifier, direct touch (cursor speed setting still to come) | ✅ needs real-device testing |
+| 5 – Boot panel | ✅ needs real-device testing |
+| 6 – OS Services: clipboard both ways | next |
 
 ## Controls
 
