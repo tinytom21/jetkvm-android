@@ -29,6 +29,9 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.VideoFrame
 import org.webrtc.VideoSink
 
+/** Position of each system in the boot menu, as presses of Down from the top. */
+data class BootDowns(val linux: Int, val windows: Int)
+
 sealed interface ConnectionStatus {
     data object Idle : ConnectionStatus
     data class Connecting(val attempt: Int) : ConnectionStatus
@@ -119,6 +122,33 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         _directTouch.value = on
         store.directTouch = on
         input.directTouch = on
+    }
+
+    private val _magnifier = MutableStateFlow(store.magnifier)
+    val magnifier: StateFlow<Boolean> = _magnifier.asStateFlow()
+
+    fun setMagnifier(on: Boolean) {
+        _magnifier.value = on
+        store.magnifier = on
+    }
+
+    private val _bootDowns = MutableStateFlow(BootDowns(store.bootLinuxDowns, store.bootWindowsDowns))
+    val bootDowns: StateFlow<BootDowns> = _bootDowns.asStateFlow()
+
+    fun setBootDowns(downs: BootDowns) {
+        _bootDowns.value = downs
+        store.bootLinuxDowns = downs.linux
+        store.bootWindowsDowns = downs.windows
+    }
+
+    /**
+     * Picks an entry in the boot menu (GRUB): Home jumps to the top (and stops the countdown),
+     * then Down [downs] times, then Enter.
+     */
+    fun bootEntry(downs: Int) {
+        keyboard.tap(HidKeys.HOME)
+        repeat(downs) { keyboard.tap(HidKeys.DOWN) }
+        keyboard.tap(HidKeys.ENTER)
     }
 
     fun ctrlAltDel() = keyboard.tap(HidKeys.DELETE, HidKeys.MOD_CTRL or HidKeys.MOD_ALT)

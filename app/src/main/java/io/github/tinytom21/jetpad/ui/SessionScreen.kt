@@ -118,8 +118,17 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                     input.setViewSize(v.width, v.height)
                 }
             }
-            setOnTouchListener(TouchForwarder(input))
         }
+    }
+    val magnifierOn by viewModel.magnifier.collectAsStateWithLifecycle()
+    val magnifier = remember { CursorMagnifier(videoView, input) }
+    LaunchedEffect(magnifierOn) {
+        magnifier.enabled = magnifierOn
+        if (!magnifierOn) magnifier.hide()
+    }
+    DisposableEffect(videoView) {
+        videoView.setOnTouchListener(TouchForwarder(input, magnifier))
+        onDispose { magnifier.hide() }
     }
     val viewport by input.viewport.collectAsStateWithLifecycle()
     LaunchedEffect(viewport) { videoView.setViewport(viewport) }
@@ -147,6 +156,8 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     val modifierStates by viewModel.keyboard.modifiers.collectAsStateWithLifecycle()
     val deviceVersion by viewModel.deviceVersion.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
+    var bootOpen by remember { mutableStateOf(false) }
+    val bootDowns by viewModel.bootDowns.collectAsStateWithLifecycle()
     val toggleKeyboard = {
         if (imeVisible) captureView.hideKeyboard() else captureView.showKeyboard()
     }
@@ -157,6 +168,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         }
         onDispose { viewModel.volumeKeys = null }
     }
+    BackHandler(enabled = bootOpen && !menuOpen) { bootOpen = false }
     BackHandler(enabled = menuOpen) { menuOpen = false }
     LaunchedEffect(Unit) {
         viewModel.hints.collect { hint = Hint(it) }
@@ -192,7 +204,15 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 }
                 HintBubble(hint)
             }
-            if (live && (stripVisible || imeVisible)) {
+            if (bootOpen) {
+                BootPanel(
+                    downs = bootDowns,
+                    onBoot = viewModel::bootEntry,
+                    onKey = { viewModel.keyboard.tap(it) },
+                    onChangeDowns = viewModel::setBootDowns,
+                    onClose = { bootOpen = false },
+                )
+            } else if (live && (stripVisible || imeVisible)) {
                 KeyStrip(
                     modifierStates = modifierStates,
                     keyboardOpen = imeVisible,
@@ -214,6 +234,12 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                         close()
                         toggleKeyboard()
                     },
+                    MenuItem("Boot menu") {
+                        bootOpen = true
+                        if (imeVisible) captureView.hideKeyboard()
+                        close()
+                    },
+                    MenuItem("Magnifier", on = magnifierOn) { viewModel.setMagnifier(!magnifierOn) },
                     MenuItem("Key strip", on = stripVisible) { viewModel.setStripVisible(!stripVisible) },
                     MenuItem("Direct touch", on = directTouch) { viewModel.setDirectTouch(!directTouch) },
                     MenuItem("Zoom to fit") {
@@ -249,11 +275,15 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
 }
 
 /** Turns Android touch events into [TouchPoint]s for the gesture interpreter. */
-private class TouchForwarder(private val input: InputController) : View.OnTouchListener {
+private class TouchForwarder(
+    private val input: InputController,
+    private val magnifier: CursorMagnifier,
+) : View.OnTouchListener {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouch(v: View, event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             input.handle(input.interpreter.cancel())
+            magnifier.onTouch(event)
             return true
         }
         // On a finger lifting, the event still lists it; leave it out.
@@ -265,6 +295,7 @@ private class TouchForwarder(private val input: InputController) : View.OnTouchL
             .filter { it != lifting }
             .map { TouchPoint(event.getPointerId(it), event.getX(it), event.getY(it)) }
         input.handle(input.interpreter.onTouch(points, event.eventTime))
+        magnifier.onTouch(event)
         return true
     }
 }

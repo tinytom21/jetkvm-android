@@ -14,7 +14,8 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 1 – Connect and show the remote screen | ✅ |
 | 2 – Trackpad gestures | ✅ |
 | 3 – Keyboard, key strip, volume-button menu | ✅ |
-| 4 – Magnifier and boot panel | next |
+| 4 – Magnifier and boot panel | ✅ needs real-device testing |
+| 5 – OS Services: clipboard both ways | next |
 
 ## Controls
 
@@ -27,6 +28,7 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 2-finger tap | Right click |
 | 3 fingers drag | Scroll at the cursor |
 | 3-finger tap | Middle click |
+| Rest one finger still | Magnifier around the cursor (follows it until you lift) |
 | Back twice | Disconnect |
 
 When zoomed in, the view follows the cursor as it nears the edge of the phone's screen.
@@ -35,6 +37,14 @@ When zoomed in, the view follows the cursor as it nears the edge of the phone's 
 |---|---|
 | Volume up | Open or close the menu |
 | Volume down | Show or hide the phone keyboard |
+
+### Boot menu (pick Linux or Windows)
+
+Menu → **Boot menu** opens a panel under the desktop. Restart the PC, and when the boot
+menu (GRUB) appears tap **Linux** or **Windows**: the app presses Home, then Down as many
+times as set (**Edit** changes it; Linux 0 and Windows 2 to start with), then Enter.
+**Stop** halts the countdown; there are also ↑ ↓ Enter Esc, F2/F8/F10/F11/F12 and Del for
+BIOS menus.
 
 ### Keyboard
 

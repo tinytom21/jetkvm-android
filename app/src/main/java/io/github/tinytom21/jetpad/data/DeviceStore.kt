@@ -31,4 +31,17 @@ class DeviceStore(context: Context) {
     var directTouch: Boolean
         get() = prefs.getBoolean("directTouch", false)
         set(value) = prefs.edit { putBoolean("directTouch", value) }
+
+    var magnifier: Boolean
+        get() = prefs.getBoolean("magnifier", true)
+        set(value) = prefs.edit { putBoolean("magnifier", value) }
+
+    /** How many times to press Down from the top of the boot menu to reach each system. */
+    var bootLinuxDowns: Int
+        get() = prefs.getInt("bootLinuxDowns", 0)
+        set(value) = prefs.edit { putInt("bootLinuxDowns", value) }
+
+    var bootWindowsDowns: Int
+        get() = prefs.getInt("bootWindowsDowns", 2)
+        set(value) = prefs.edit { putInt("bootWindowsDowns", value) }
 }

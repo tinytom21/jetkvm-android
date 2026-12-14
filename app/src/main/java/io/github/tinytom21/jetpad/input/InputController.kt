@@ -110,6 +110,10 @@ class InputController(
         }
     }
 
+    /** Where the cursor is on the phone's screen (view pixels), or null before video starts. */
+    fun cursorInView(): Pair<Float, Float>? =
+        if (ready) ViewportMath.remoteToView(rect(), trackpad.x, trackpad.y) else null
+
     /** Fit the whole remote screen again. */
     fun resetZoom() {
         _viewport.value = Viewport()

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -86,7 +87,7 @@ fun KeyStrip(
             .fillMaxWidth()
             .height(46.dp)
             .background(StripBackground)
-            .padding(horizontal = 3.dp, vertical = 4.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -94,7 +95,8 @@ fun KeyStrip(
             val state = modifierStates[mod] ?: ModState.OFF
             StripKey(
                 label = mod.label,
-                width = 48.dp,
+                horizontalPadding = 7.dp,
+                fontSize = 13,
                 color = when (state) {
                     ModState.OFF -> KeyColor
                     ModState.ONCE -> OnceColor
@@ -118,7 +120,7 @@ fun KeyStrip(
                 for (k in group) {
                     StripKey(
                         label = k.label,
-                        width = if (k.label.length <= 2) 40.dp else Dp.Unspecified,
+                        width = if (k.label.length <= 2) 38.dp else Dp.Unspecified,
                         repeats = k.repeats,
                         onPress = { onKey(k.code, k.mods) },
                     )
@@ -127,7 +129,7 @@ fun KeyStrip(
         }
         StripKey(
             label = "⌨",
-            width = 48.dp,
+            width = 42.dp,
             color = if (keyboardOpen) LockedColor else KeyColor,
             fontSize = 20,
             onPress = onToggleKeyboard,
@@ -143,6 +145,7 @@ private fun StripKey(
     underline: Boolean = false,
     repeats: Boolean = false,
     fontSize: Int = 14,
+    horizontalPadding: Dp = 10.dp,
     onPress: () -> Unit,
 ) {
     val view = LocalView.current
@@ -177,7 +180,8 @@ private fun StripKey(
                     })
                 }
             }
-            .padding(horizontal = 10.dp),
+            .then(if (width == Dp.Unspecified) Modifier.widthIn(min = 38.dp) else Modifier)
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = Color.White, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, maxLines = 1)
