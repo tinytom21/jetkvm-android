@@ -157,6 +157,8 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     val deviceVersion by viewModel.deviceVersion.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
     var bootOpen by remember { mutableStateOf(false) }
+    var videoOpen by remember { mutableStateOf(false) }
+    val videoInfo by viewModel.video.collectAsStateWithLifecycle()
     val bootDowns by viewModel.bootDowns.collectAsStateWithLifecycle()
     val toggleKeyboard = {
         if (imeVisible) captureView.hideKeyboard() else captureView.showKeyboard()
@@ -169,6 +171,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         onDispose { viewModel.volumeKeys = null }
     }
     BackHandler(enabled = bootOpen && !menuOpen) { bootOpen = false }
+    BackHandler(enabled = videoOpen) { videoOpen = false }
     BackHandler(enabled = menuOpen) { menuOpen = false }
     LaunchedEffect(Unit) {
         viewModel.hints.collect { hint = Hint(it) }
@@ -225,6 +228,15 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         // Invisible: receives the phone keyboard's typing.
         AndroidView(factory = { captureView }, modifier = Modifier.size(1.dp))
 
+        if (videoOpen) {
+            VideoPanel(
+                info = videoInfo,
+                onQuality = viewModel::setQuality,
+                onOsVideo = { viewModel.setOsServicesVideo(enabled = it) },
+                onOsResolution = { viewModel.setOsServicesVideo(resolution = it) },
+                onClose = { videoOpen = false },
+            )
+        }
         if (menuOpen) {
             val close = { menuOpen = false }
             SessionMenu(
@@ -237,6 +249,11 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                     MenuItem("Boot menu") {
                         bootOpen = true
                         if (imeVisible) captureView.hideKeyboard()
+                        close()
+                    },
+                    MenuItem("Video") {
+                        viewModel.refreshVideo()
+                        videoOpen = true
                         close()
                     },
                     MenuItem("Magnifier", on = magnifierOn) { viewModel.setMagnifier(!magnifierOn) },

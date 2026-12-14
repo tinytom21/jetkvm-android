@@ -29,6 +29,21 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.VideoFrame
 import org.webrtc.VideoSink
 
+/** What the Video page shows; null fields aren't known (yet). */
+data class VideoInfo(
+    val width: Int = 0,
+    val height: Int = 0,
+    val fps: Double = 0.0,
+    /** "physical" (HDMI capture) or "guest" (OS Services), as the JetKVM names them. */
+    val source: String? = null,
+    val quality: Double? = null,
+    val osServicesConnected: Boolean = false,
+    val osServicesOs: String? = null,
+    val osVideoEnabled: Boolean? = null,
+    val osResolution: String? = null,
+    val osVideoError: String? = null,
+)
+
 /** Position of each system in the boot menu, as presses of Down from the top. */
 data class BootDowns(val linux: Int, val windows: Int)
 
@@ -151,6 +166,69 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         keyboard.tap(HidKeys.ENTER)
     }
 
+    private val _video = MutableStateFlow(VideoInfo())
+    val video: StateFlow<VideoInfo> = _video.asStateFlow()
+
+    private fun updateVideo(change: (VideoInfo) -> VideoInfo) {
+        viewModelScope.launch { _video.value = change(_video.value) }
+    }
+
+    /** Asks the JetKVM for the picture size, quality and OS Services video settings. */
+    fun refreshVideo() {
+        val c = connection ?: return
+        c.callRpc("getVideoState") { answer -> answer.optJSONObject("result")?.let(::applyVideoState) }
+        c.callRpc("getStreamQualityFactor") { answer ->
+            if (answer.has("result")) updateVideo { it.copy(quality = answer.optDouble("result")) }
+        }
+        c.callRpc("getOsServicesSettings") { answer ->
+            val r = answer.optJSONObject("result") ?: return@callRpc
+            updateVideo {
+                it.copy(osVideoEnabled = r.optBoolean("video_enabled"), osResolution = r.optString("resolution"))
+            }
+        }
+    }
+
+    private fun applyVideoState(state: JSONObject) {
+        AppLog.i(TAG, "Video state: ${state.toString().take(400)}")
+        val os = state.optJSONObject("osServices")
+        updateVideo {
+            it.copy(
+                width = state.optInt("width"),
+                height = state.optInt("height"),
+                fps = state.optDouble("fps", 0.0),
+                source = state.optString("source").ifEmpty { null },
+                osServicesConnected = os?.optBoolean("connected") == true,
+                osServicesOs = os?.optString("os")?.ifEmpty { null },
+                osVideoError = os?.optString("videoError")?.ifEmpty { null },
+            )
+        }
+    }
+
+    /** Stream quality: 1 high, 0.5 medium, 0.1 low (as in JetKVM's web UI). */
+    fun setQuality(factor: Double) {
+        connection?.callRpc("setStreamQualityFactor", JSONObject().put("factor", factor)) { answer ->
+            if (answer.has("error")) hint("Couldn't change the quality") else updateVideo { it.copy(quality = factor) }
+        }
+    }
+
+    /** OS Services video settings (only the fields given are changed). */
+    fun setOsServicesVideo(enabled: Boolean? = null, resolution: String? = null) {
+        val settings = JSONObject()
+        if (enabled != null) settings.put("video_enabled", enabled)
+        if (resolution != null) settings.put("resolution", resolution)
+        connection?.callRpc("setOsServicesSettings", JSONObject().put("settings", settings)) { answer ->
+            val r = answer.optJSONObject("result")
+            if (r == null) {
+                hint("Couldn't change OS Services video")
+                AppLog.w(TAG, "setOsServicesSettings: ${answer.opt("error")}")
+            } else {
+                updateVideo {
+                    it.copy(osVideoEnabled = r.optBoolean("video_enabled"), osResolution = r.optString("resolution"))
+                }
+            }
+        }
+    }
+
     fun ctrlAltDel() = keyboard.tap(HidKeys.DELETE, HidKeys.MOD_CTRL or HidKeys.MOD_ALT)
 
     /** Types [text] out on the PC at a steady pace (UK layout). */
@@ -231,6 +309,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     _status.value = ConnectionStatus.Connected
                     keyboard.resync()
                     useUkLayout(c)
+                    refreshVideo()
                 }
             }
 
@@ -240,6 +319,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onRpcMessage(message: JSONObject) {
                 AppLog.d(TAG, "rpc: ${message.toString().take(300)}")
+                if (message.optString("method") == "videoInputState") {
+                    message.optJSONObject("params")?.let(::applyVideoState)
+                }
             }
         })
         connection = c
