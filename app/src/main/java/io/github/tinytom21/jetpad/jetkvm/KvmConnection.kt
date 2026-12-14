@@ -53,6 +53,12 @@ class KvmConnection(
     private var webSocket: WebSocket? = null
     private var peer: PeerConnection? = null
     @Volatile private var rpcChannel: DataChannel? = null
+    @Volatile private var hidChannel: DataChannel? = null
+    /** True once the JetKVM has answered our handshake on the "hidrpc" channel. */
+    @Volatile private var hidReady = false
+    /** Method of each RPC request still waiting for its answer, to name failures in the log. */
+    private val pendingMethods = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val rpcCallbacks = java.util.concurrent.ConcurrentHashMap<Int, (JSONObject) -> Unit>()
     private var offerSent = false
     private var remoteDescriptionSet = false
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
@@ -64,14 +70,84 @@ class KvmConnection(
     fun close() = handler.post { finish(null, retry = false) }
 
     /** Sends a JSON-RPC request on the "rpc" data channel. Returns false if it isn't open. */
-    fun sendRpc(method: String, params: JSONObject = JSONObject(), id: Int = nextRpcId++): Boolean {
+    fun sendRpc(method: String, params: JSONObject = JSONObject(), id: Int = nextRpcId.getAndIncrement()): Boolean {
         val channel = rpcChannel ?: return false
         if (channel.state() != DataChannel.State.OPEN) return false
         val body = JSONObject().put("jsonrpc", "2.0").put("method", method).put("params", params).put("id", id)
+        if (pendingMethods.size > 1000) pendingMethods.clear()
+        pendingMethods[id] = method
         return channel.send(DataChannel.Buffer(ByteBuffer.wrap(body.toString().toByteArray()), false))
     }
 
-    private var nextRpcId = 1
+    /** Sends a JSON-RPC request and calls [onAnswer] (on the connection's thread) with the reply. */
+    fun callRpc(method: String, params: JSONObject = JSONObject(), onAnswer: (JSONObject) -> Unit) {
+        val id = nextRpcId.getAndIncrement()
+        rpcCallbacks[id] = onAnswer
+        if (!sendRpc(method, params, id)) rpcCallbacks.remove(id)
+    }
+
+    /** True when the device's binary HID channel is ready (needed for [typeText]). */
+    val canTypeText: Boolean
+        get() = hidReady && hidChannel?.state() == DataChannel.State.OPEN
+
+    private var pasteRun = 0
+
+    /**
+     * Has the JetKVM type [text] itself, using its own keyboard layout (firmware 0.5.12+).
+     * Short text is typed straight away; with [paste], long text is sent in pieces and the
+     * device types it at its own pace. Returns false if it couldn't be sent.
+     */
+    fun typeText(text: String, paste: Boolean): Boolean {
+        val hid = hidChannel ?: return false
+        if (!canTypeText) return false
+        if (!paste) return hid.sendBytes(HidRpc.typeText(0, 0, text))
+        pasteRun = pasteRun % 255 + 1
+        return HidRpc.pasteMessages(pasteRun, text).all { hid.sendBytes(it) }
+    }
+
+    /** Stops text the device is still typing. */
+    fun cancelTyping() {
+        if (canTypeText) hidChannel?.sendBytes(HidRpc.cancelMacro())
+    }
+
+    /**
+     * Sends the whole keyboard state: [modifier] bits and up to six held [keys] (HID codes).
+     * Uses the binary "hidrpc" channel like JetKVM's own web UI, or JSON-RPC until it's ready.
+     */
+    fun sendKeyboard(modifier: Int, keys: IntArray) {
+        val hid = hidChannel
+        if (hidReady && hid != null && hid.state() == DataChannel.State.OPEN) {
+            if (hid.sendBytes(HidRpc.keyboardReport(modifier, keys))) {
+                logKeyboardPath("hidrpc")
+                return
+            }
+        }
+        logKeyboardPath("JSON-RPC")
+        val keyArray = org.json.JSONArray()
+        for (k in keys) keyArray.put(k)
+        sendRpc("keyboardReport", JSONObject().put("modifier", modifier).put("keys", keyArray))
+    }
+
+    @Volatile private var keyboardPath: String? = null
+
+    private fun logKeyboardPath(path: String) {
+        if (keyboardPath != path) {
+            keyboardPath = path
+            AppLog.i(TAG, "Keyboard reports go over $path")
+        }
+    }
+
+    private fun DataChannel.sendBytes(bytes: ByteArray): Boolean =
+        send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true))
+
+    private fun sendHidHandshake(channel: DataChannel, attempt: Int) {
+        if (finished || hidReady || channel.state() != DataChannel.State.OPEN) return
+        AppLog.i(TAG, "hidrpc handshake (attempt $attempt)")
+        channel.sendBytes(HidRpc.handshake())
+        if (attempt < 5) handler.postDelayed({ sendHidHandshake(channel, attempt + 1) }, 1000)
+    }
+
+    private val nextRpcId = java.util.concurrent.atomic.AtomicInteger(1)
 
     // --- Signaling ------------------------------------------------------------------
 
@@ -192,6 +268,8 @@ class KvmConnection(
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
         )
         rpcChannel = pc.createDataChannel("rpc", DataChannel.Init()).also { it.registerObserver(rpcObserver(it)) }
+        // Keyboard goes over the binary HID channel, as in JetKVM's own web UI.
+        hidChannel = pc.createDataChannel("hidrpc", DataChannel.Init()).also { it.registerObserver(hidObserver(it)) }
 
         pc.createOffer(sdpObserver("createOffer") { sdp ->
             handler.post {
@@ -277,11 +355,46 @@ class KvmConnection(
             val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
             val text = String(bytes, Charsets.UTF_8)
             handler.post {
-                try {
-                    listener.onRpcMessage(JSONObject(text))
+                val message = try {
+                    JSONObject(text)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "Bad RPC message: ${text.take(200)}")
+                    return@post
                 }
+                if (message.has("id")) {
+                    val id = message.optInt("id", -1)
+                    rpcCallbacks.remove(id)?.invoke(message)
+                    val method = pendingMethods.remove(id)
+                    if (message.has("error")) {
+                        AppLog.w(TAG, "RPC ${method ?: "?"} failed: ${message.opt("error").toString().take(300)}")
+                    }
+                    // Answers to mouse/keyboard reports are many and say nothing; skip them.
+                    if (method != null && method in QUIET_METHODS) return@post
+                }
+                listener.onRpcMessage(message)
+            }
+        }
+    }
+
+    private fun hidObserver(channel: DataChannel) = object : DataChannel.Observer {
+        override fun onBufferedAmountChange(previousAmount: Long) = Unit
+        override fun onStateChange() {
+            val state = channel.state()
+            AppLog.i(TAG, "hidrpc channel: $state")
+            if (state == DataChannel.State.OPEN) handler.post { sendHidHandshake(channel, 1) }
+            if (state != DataChannel.State.OPEN) hidReady = false
+        }
+
+        override fun onMessage(buffer: DataChannel.Buffer) {
+            if (!buffer.data.hasRemaining()) return
+            val type = buffer.data.get(buffer.data.position())
+            when (type) {
+                HidRpc.HANDSHAKE -> if (!hidReady) {
+                    hidReady = true
+                    AppLog.i(TAG, "hidrpc ready")
+                }
+                HidRpc.KEYBOARD_LED, HidRpc.KEYS_DOWN -> Unit
+                else -> AppLog.d(TAG, "hidrpc message type $type")
             }
         }
     }
@@ -311,6 +424,14 @@ class KvmConnection(
         } catch (_: Exception) {
         }
         rpcChannel = null
+        hidReady = false
+        try {
+            hidChannel?.unregisterObserver()
+            hidChannel?.close()
+            hidChannel?.dispose()
+        } catch (_: Exception) {
+        }
+        hidChannel = null
         try {
             peer?.dispose()
         } catch (_: Exception) {
@@ -327,6 +448,8 @@ class KvmConnection(
         private const val ICE_GATHER_WAIT_MS = 1500L
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val DISCONNECT_GRACE_MS = 4_000L
+
+        private val QUIET_METHODS = setOf("absMouseReport", "wheelReport", "keyboardReport")
 
         fun httpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)

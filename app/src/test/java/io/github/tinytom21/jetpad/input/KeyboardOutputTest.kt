@@ -7,11 +7,7 @@ class KeyboardOutputTest {
     private val sent = mutableListOf<Pair<Int, List<Int>>>()
     private var time = 0L
     private val kb = KeyboardOutput(
-        send = { method, params ->
-            assertEquals("keyboardReport", method)
-            val keys = params.getJSONArray("keys")
-            sent += params.getInt("modifier") to (0 until keys.length()).map { keys.getInt(it) }
-        },
+        send = { modifier, keys -> sent += modifier to keys.toList() },
         now = { time },
     )
 
@@ -98,5 +94,30 @@ class KeyboardOutputTest {
         kb.releaseAll()
         assertEquals(0, kb.heldBits)
         assertEquals(0 to emptyList<Int>(), sent.last())
+    }
+}
+
+class KeyboardOutputDeviceTypingTest {
+    @Test
+    fun textGoesToTheDeviceWhenItCanTypeAndOneShotModifiersAreThenReleased() {
+        val sent = mutableListOf<Pair<Int, List<Int>>>()
+        val typed = mutableListOf<String>()
+        val kb = KeyboardOutput(
+            send = { m, k -> sent += m to k.toList() },
+            now = { 0L },
+            deviceTyping = { typed += it; true },
+        )
+        kb.toggle(ModKey.CTRL)
+        assertEquals("", kb.type("it’s"))
+        assertEquals(listOf("it's"), typed)
+        assertEquals(0 to emptyList<Int>(), sent.last())
+    }
+
+    @Test
+    fun fallsBackToKeyPressesWhenTheDeviceCant() {
+        val sent = mutableListOf<Pair<Int, List<Int>>>()
+        val kb = KeyboardOutput(send = { m, k -> sent += m to k.toList() }, now = { 0L }, deviceTyping = { false })
+        kb.type("a")
+        assertEquals(listOf(0 to listOf(HidKeys.A), 0 to emptyList()), sent)
     }
 }

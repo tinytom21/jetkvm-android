@@ -63,7 +63,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private var connection: KvmConnection? = null
 
     /** Keyboard: phone keyboard typing, the key strip and its sticky modifiers. */
-    val keyboard = KeyboardOutput(send = { method, params -> connection?.sendRpc(method, params) })
+    val keyboard = KeyboardOutput(
+        send = { modifier, keys -> connection?.sendKeyboard(modifier, keys) },
+        deviceTyping = { text -> connection?.typeText(text, paste = false) == true },
+    )
 
     /** Touch → mouse/zoom handling; the view's zoom and position are saved between sessions. */
     val input = InputController(
@@ -120,6 +123,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (clean.length > 40) hint("Typing ${clean.length} characters…")
+        // Newer firmware types it itself, at its own pace.
+        if (connection?.typeText(clean, paste = true) == true) return
         pasteJob = viewModelScope.launch {
             val skipped = StringBuilder()
             for (c in clean) {
@@ -158,6 +163,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         wanted = false
         retryJob?.cancel()
         pasteJob?.cancel()
+        connection?.cancelTyping()
         // Don't leave a button or key held down on the PC.
         input.releaseAll()
         keyboard.releaseAll()
@@ -185,6 +191,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     attempt = 0
                     _status.value = ConnectionStatus.Connected
                     keyboard.resync()
+                    useUkLayout(c)
                 }
             }
 
@@ -198,6 +205,21 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         })
         connection = c
         c.start()
+    }
+
+    /**
+     * The JetKVM types text with its own keyboard layout setting; make sure it's UK, to match
+     * the PCs.
+     */
+    private fun useUkLayout(c: KvmConnection) {
+        c.callRpc("getKeyboardLayout") { answer ->
+            val current = answer.optString("result")
+            if (answer.has("error") || current == UK_LAYOUT) return@callRpc
+            AppLog.i(TAG, "JetKVM keyboard layout is '$current'; switching to $UK_LAYOUT")
+            c.callRpc("setKeyboardLayout", JSONObject().put("layout", UK_LAYOUT)) { set ->
+                if (set.has("error")) AppLog.w(TAG, "Couldn't set keyboard layout: ${set.opt("error")}")
+            }
+        }
     }
 
     private fun handleFailure(reason: String, retry: Boolean) {
@@ -226,6 +248,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TAG = "SessionViewModel"
         private const val MAX_PASTE = 20_000
+        private const val UK_LAYOUT = "en-UK"
         private const val PASTE_CHAR_MS = 15L
         fun backoffSeconds(attempt: Int): Int = when {
             attempt <= 1 -> 1

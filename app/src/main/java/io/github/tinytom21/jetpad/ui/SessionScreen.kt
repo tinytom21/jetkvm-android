@@ -235,6 +235,11 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                         input.releaseAll()
                         close()
                     },
+                    MenuItem("Copy debug log") {
+                        AppLog.copyToClipboard(context)
+                        hint = Hint("Debug log copied")
+                        close()
+                    },
                     MenuItem("Disconnect") { exit() },
                 ),
                 onClose = close,

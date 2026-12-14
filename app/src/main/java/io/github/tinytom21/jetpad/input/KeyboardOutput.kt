@@ -4,8 +4,6 @@ import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** The modifier keys on the key strip. */
 enum class ModKey(val bit: Int, val label: String) {
@@ -19,8 +17,8 @@ enum class ModKey(val bit: Int, val label: String) {
 enum class ModState { OFF, ONCE, LOCKED }
 
 /**
- * Sends the keyboard to the JetKVM (JSON-RPC `keyboardReport`, the whole keyboard state each
- * time). Main thread only.
+ * Sends the keyboard to the JetKVM: through [send], the whole keyboard state each time
+ * (modifier bits and held key codes). Main thread only.
  *
  * Modifiers from the key strip are sticky: tap once and it is held for the next key press or
  * mouse click; double-tap to lock it; tap again to let go. A held modifier really is held
@@ -28,8 +26,13 @@ enum class ModState { OFF, ONCE, LOCKED }
  * opens the Start menu like a real Win key.
  */
 class KeyboardOutput(
-    private val send: (method: String, params: JSONObject) -> Unit,
+    private val send: (modifier: Int, keys: IntArray) -> Unit,
     private val now: () -> Long = SystemClock::uptimeMillis,
+    /**
+     * Has the JetKVM type text itself with its own keyboard layout (newer firmware). Returns
+     * false if it can't, and the text is typed key by key with [UkLayout] instead.
+     */
+    private val deviceTyping: ((String) -> Boolean)? = null,
 ) {
     private val _modifiers = MutableStateFlow(ModKey.entries.associateWith { ModState.OFF })
     val modifiers: StateFlow<Map<ModKey, ModState>> = _modifiers.asStateFlow()
@@ -68,12 +71,17 @@ class KeyboardOutput(
     }
 
     /**
-     * Types [text] with the UK layout. One-shot modifiers apply to the first character only
+     * Types [text] (UK layout). One-shot modifiers apply to the first character only
      * (so Ctrl then "c" is Ctrl+C). Returns the characters that couldn't be typed.
      */
     fun type(text: String): String {
+        val clean = UkLayout.normalize(text)
+        if (deviceTyping?.invoke(clean) == true) {
+            consumeOnce()
+            return ""
+        }
         val skipped = StringBuilder()
-        for (c in UkLayout.normalize(text)) {
+        for (c in clean) {
             val stroke = UkLayout.strokeFor(c)
             if (stroke == null) {
                 skipped.append(c)
@@ -94,9 +102,7 @@ class KeyboardOutput(
     fun resync() = report(heldBits)
 
     private fun report(modifiers: Int, key: Int? = null) {
-        val keys = JSONArray()
-        if (key != null) keys.put(key)
-        send("keyboardReport", JSONObject().put("modifier", modifiers).put("keys", keys))
+        send(modifiers, if (key != null) intArrayOf(key) else IntArray(0))
     }
 
     companion object {

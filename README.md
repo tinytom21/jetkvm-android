@@ -39,7 +39,9 @@ When zoomed in, the view follows the cursor as it nears the edge of the phone's 
 ### Keyboard
 
 - The phone keyboard types straight onto the PC as you press keys. Text is typed for a
-  **UK keyboard layout**, so the PC should be set to English (UK).
+  **UK keyboard layout**, so the PC should be set to English (UK). On JetKVM firmware 0.5.12
+  or newer the JetKVM types the text itself with its own layout tables (the app sets its
+  keyboard layout to English (UK)); older firmware gets key presses from the app's own UK map.
 - The **key strip** along the bottom has Ctrl, Shift, Alt and Win, then a row you can swipe
   sideways: Esc, Tab, arrows, Home/End/PgUp/PgDn/Del/Ins/PrtSc, F1–F12, Ctrl+Alt+Del,
   Alt+Tab and Alt+F4. Arrows, Tab, PgUp/PgDn and Del repeat while held.
