@@ -111,21 +111,19 @@ class KvmConnection(
     }
 
     /**
-     * Sends the whole keyboard state: [modifier] bits and up to six held [keys] (HID codes).
-     * Uses the binary "hidrpc" channel like JetKVM's own web UI, or JSON-RPC until it's ready.
+     * Presses or releases one key. Uses the binary "hidrpc" channel like JetKVM's own web UI,
+     * or JSON-RPC until it's ready.
      */
-    fun sendKeyboard(modifier: Int, keys: IntArray) {
+    fun sendKeypress(code: Int, down: Boolean) {
         val hid = hidChannel
         if (hidReady && hid != null && hid.state() == DataChannel.State.OPEN) {
-            if (hid.sendBytes(HidRpc.keyboardReport(modifier, keys))) {
+            if (hid.sendBytes(HidRpc.keypress(code, down))) {
                 logKeyboardPath("hidrpc")
                 return
             }
         }
         logKeyboardPath("JSON-RPC")
-        val keyArray = org.json.JSONArray()
-        for (k in keys) keyArray.put(k)
-        sendRpc("keyboardReport", JSONObject().put("modifier", modifier).put("keys", keyArray))
+        sendRpc("keypressReport", JSONObject().put("key", code).put("press", down))
     }
 
     @Volatile private var keyboardPath: String? = null
@@ -449,7 +447,7 @@ class KvmConnection(
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val DISCONNECT_GRACE_MS = 4_000L
 
-        private val QUIET_METHODS = setOf("absMouseReport", "wheelReport", "keyboardReport")
+        private val QUIET_METHODS = setOf("absMouseReport", "wheelReport", "keyboardReport", "keypressReport")
 
         fun httpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)

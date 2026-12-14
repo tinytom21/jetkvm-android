@@ -44,4 +44,16 @@ class HidRpcTest {
     fun chunksNeverSplitAnEmoji() {
         assertEquals(listOf("a😀", "b"), HidRpc.chunkByCodePoints("a😀b", 2))
     }
+
+    @Test
+    fun keypress() {
+        assertArrayEquals(byteArrayOf(0x05, 0x28, 1), HidRpc.keypress(0x28, true))
+        assertArrayEquals(byteArrayOf(0x05, 0xE1.toByte(), 0), HidRpc.keypress(0xE1, false))
+    }
+
+    @Test
+    fun pastePiecesUseTheQuickerDelay() {
+        val msg = HidRpc.pasteMessages(run = 1, text = "x").single()
+        assertEquals(HidRpc.PASTE_DELAY_MS, msg[4].toInt())
+    }
 }

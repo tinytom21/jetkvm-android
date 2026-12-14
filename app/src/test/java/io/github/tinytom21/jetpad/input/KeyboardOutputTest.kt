@@ -1,53 +1,82 @@
 package io.github.tinytom21.jetpad.input
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardOutputTest {
-    private val sent = mutableListOf<Pair<Int, List<Int>>>()
+    private val CTRL = 0xE0
+    private val SHIFT = 0xE1
+    private val WIN = 0xE3
+
+    /** Everything sent: "+code" press, "-code" release, "text:…". */
+    private val sent = mutableListOf<String>()
+    private val waits = mutableListOf<Long>()
     private var time = 0L
-    private val kb = KeyboardOutput(
-        send = { modifier, keys -> sent += modifier to keys.toList() },
-        now = { time },
-    )
+    private var deviceTypes = false
+
+    private val transport = object : KeyTransport {
+        override fun key(code: Int, down: Boolean) {
+            sent += (if (down) "+" else "-") + code
+        }
+
+        override val canTypeText get() = deviceTypes
+        override fun typeText(text: String) {
+            sent += "text:$text"
+        }
+    }
+
+    private val kb = KeyboardOutput(transport, now = { time }, schedule = { ms, action ->
+        waits += ms
+        action()
+    })
+
+    private fun p(code: Int) = "+$code"
+    private fun r(code: Int) = "-$code"
 
     @Test
-    fun tapPressesThenReleases() {
-        kb.tap(HidKeys.ESCAPE)
-        assertEquals(listOf(0 to listOf(HidKeys.ESCAPE), 0 to emptyList()), sent)
+    fun tapHoldsTheKeyThenReleases() {
+        kb.tap(HidKeys.ENTER)
+        assertEquals(listOf(p(HidKeys.ENTER), r(HidKeys.ENTER)), sent)
+        assertEquals(listOf(KeyboardOutput.KEY_HOLD_MS), waits)
     }
 
     @Test
-    fun typingUsesShiftWhereTheLayoutNeedsIt() {
-        val skipped = kb.type("a@")
-        assertEquals("", skipped)
-        assertEquals(
-            listOf(
-                0 to listOf(HidKeys.A), 0 to emptyList(),
-                HidKeys.MOD_SHIFT to listOf(HidKeys.QUOTE), 0 to emptyList(),
-            ),
-            sent,
-        )
+    fun shiftedCharacterPressesShiftAroundTheKey() {
+        assertEquals("", kb.type("@"))
+        assertEquals(listOf(p(SHIFT), p(HidKeys.QUOTE), r(HidKeys.QUOTE), r(SHIFT)), sent)
     }
 
     @Test
     fun untypeableCharactersAreSkippedAndReported() {
         assertEquals("é", kb.type("café"))
-        assertEquals(6, sent.size) // c, a, f
+        assertEquals(6, sent.size) // c, a, f pressed and released
     }
 
     @Test
     fun oneShotModifierIsHeldThenLetGoAfterOneKey() {
         kb.toggle(ModKey.CTRL)
         assertEquals(ModState.ONCE, kb.modifiers.value[ModKey.CTRL])
-        assertEquals(HidKeys.MOD_CTRL to emptyList<Int>(), sent.last()) // held on the PC now
+        assertEquals(listOf(p(CTRL)), sent) // held on the PC now
         sent.clear()
 
         kb.type("cv")
-        assertEquals(HidKeys.MOD_CTRL to listOf(HidKeys.A + 2), sent[0]) // Ctrl+C
-        assertEquals(0 to emptyList<Int>(), sent.last())
-        assertEquals(0 to listOf(HidKeys.A + 21), sent[sent.size - 2]) // plain v
+        assertEquals(
+            listOf(p(HidKeys.A + 2), r(HidKeys.A + 2), r(CTRL), p(HidKeys.A + 21), r(HidKeys.A + 21)),
+            sent,
+        )
         assertEquals(ModState.OFF, kb.modifiers.value[ModKey.CTRL])
+    }
+
+    @Test
+    fun heldShiftIsNotPressedTwiceForAShiftedCharacter() {
+        time = 0
+        kb.toggle(ModKey.SHIFT)
+        time = 100
+        kb.toggle(ModKey.SHIFT) // locked
+        sent.clear()
+        kb.type("@")
+        assertEquals(listOf(p(HidKeys.QUOTE), r(HidKeys.QUOTE)), sent)
     }
 
     @Test
@@ -59,11 +88,11 @@ class KeyboardOutputTest {
         kb.tap(HidKeys.LEFT)
         kb.tap(HidKeys.LEFT)
         assertEquals(ModState.LOCKED, kb.modifiers.value[ModKey.SHIFT])
-        assertEquals(HidKeys.MOD_SHIFT to emptyList<Int>(), sent.last())
+        assertTrue(r(SHIFT) !in sent)
         time += 2000
         kb.toggle(ModKey.SHIFT)
         assertEquals(ModState.OFF, kb.modifiers.value[ModKey.SHIFT])
-        assertEquals(0 to emptyList<Int>(), sent.last())
+        assertEquals(r(SHIFT), sent.last())
     }
 
     @Test
@@ -73,7 +102,7 @@ class KeyboardOutputTest {
         kb.toggle(ModKey.WIN)
         assertEquals(ModState.OFF, kb.modifiers.value[ModKey.WIN])
         // Win down then up with nothing in between: opens the Start menu, like a real key.
-        assertEquals(listOf(HidKeys.MOD_WIN to emptyList(), 0 to emptyList<Int>()), sent)
+        assertEquals(listOf(p(WIN), r(WIN)), sent)
     }
 
     @Test
@@ -85,39 +114,45 @@ class KeyboardOutputTest {
         kb.consumeOnce()
         assertEquals(ModState.OFF, kb.modifiers.value[ModKey.CTRL])
         assertEquals(ModState.LOCKED, kb.modifiers.value[ModKey.ALT])
-        assertEquals(HidKeys.MOD_ALT to emptyList<Int>(), sent.last())
+        assertEquals(r(CTRL), sent.last())
     }
 
     @Test
-    fun releaseAllClearsEverything() {
+    fun releaseAllLetsGoOfEverythingHeld() {
         kb.toggle(ModKey.CTRL)
+        kb.toggle(ModKey.SHIFT)
+        sent.clear()
         kb.releaseAll()
+        assertEquals(setOf(r(CTRL), r(SHIFT)), sent.toSet())
         assertEquals(0, kb.heldBits)
-        assertEquals(0 to emptyList<Int>(), sent.last())
     }
-}
 
-class KeyboardOutputDeviceTypingTest {
     @Test
-    fun textGoesToTheDeviceWhenItCanTypeAndOneShotModifiersAreThenReleased() {
-        val sent = mutableListOf<Pair<Int, List<Int>>>()
-        val typed = mutableListOf<String>()
-        val kb = KeyboardOutput(
-            send = { m, k -> sent += m to k.toList() },
-            now = { 0L },
-            deviceTyping = { typed += it; true },
-        )
+    fun keysWaitForTheOneBeingHeld() {
+        // With a real (delayed) scheduler, later keys queue up behind the held one.
+        var pending: (() -> Unit)? = null
+        val slow = KeyboardOutput(transport, now = { 0L }, schedule = { _, action -> pending = action })
+        slow.tap(HidKeys.ENTER)
+        slow.tap(HidKeys.BACKSPACE)
+        assertEquals(listOf(p(HidKeys.ENTER)), sent)
+        pending!!.invoke()
+        assertEquals(listOf(p(HidKeys.ENTER), r(HidKeys.ENTER), p(HidKeys.BACKSPACE)), sent)
+        pending!!.invoke()
+        assertEquals(r(HidKeys.BACKSPACE), sent.last())
+    }
+
+    @Test
+    fun textGoesToTheDeviceWhenItCanTypeIt() {
+        deviceTypes = true
         kb.toggle(ModKey.CTRL)
         assertEquals("", kb.type("it’s"))
-        assertEquals(listOf("it's"), typed)
-        assertEquals(0 to emptyList<Int>(), sent.last())
+        assertEquals(listOf(p(CTRL), "text:it's", r(CTRL)), sent)
     }
 
     @Test
-    fun fallsBackToKeyPressesWhenTheDeviceCant() {
-        val sent = mutableListOf<Pair<Int, List<Int>>>()
-        val kb = KeyboardOutput(send = { m, k -> sent += m to k.toList() }, now = { 0L }, deviceTyping = { false })
-        kb.type("a")
-        assertEquals(listOf(0 to listOf(HidKeys.A), 0 to emptyList()), sent)
+    fun modifierCodes() {
+        assertEquals(listOf(0xE1), KeyboardOutput.modifierCodes(HidKeys.MOD_SHIFT))
+        assertEquals(listOf(0xE6), KeyboardOutput.modifierCodes(HidKeys.MOD_ALTGR))
+        assertEquals(listOf(0xE0, 0xE2), KeyboardOutput.modifierCodes(HidKeys.MOD_CTRL or HidKeys.MOD_ALT))
     }
 }

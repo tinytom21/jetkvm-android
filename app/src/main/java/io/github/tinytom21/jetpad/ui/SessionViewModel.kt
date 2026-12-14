@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.tinytom21.jetpad.data.DeviceStore
 import io.github.tinytom21.jetpad.input.HidKeys
 import io.github.tinytom21.jetpad.input.InputController
+import io.github.tinytom21.jetpad.input.KeyTransport
 import io.github.tinytom21.jetpad.input.KeyboardOutput
 import io.github.tinytom21.jetpad.input.UkLayout
 import io.github.tinytom21.jetpad.input.MouseOutput
@@ -63,10 +64,18 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private var connection: KvmConnection? = null
 
     /** Keyboard: phone keyboard typing, the key strip and its sticky modifiers. */
-    val keyboard = KeyboardOutput(
-        send = { modifier, keys -> connection?.sendKeyboard(modifier, keys) },
-        deviceTyping = { text -> connection?.typeText(text, paste = false) == true },
-    )
+    val keyboard = KeyboardOutput(object : KeyTransport {
+        override fun key(code: Int, down: Boolean) {
+            connection?.sendKeypress(code, down)
+        }
+
+        override val canTypeText: Boolean
+            get() = connection?.canTypeText == true
+
+        override fun typeText(text: String) {
+            connection?.typeText(text, paste = false)
+        }
+    })
 
     /** Touch → mouse/zoom handling; the view's zoom and position are saved between sessions. */
     val input = InputController(
@@ -214,10 +223,12 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private fun useUkLayout(c: KvmConnection) {
         c.callRpc("getKeyboardLayout") { answer ->
             val current = answer.optString("result")
+            AppLog.i(TAG, "JetKVM keyboard layout: ${if (answer.has("error")) answer.opt("error") else current}")
             if (answer.has("error") || current == UK_LAYOUT) return@callRpc
             AppLog.i(TAG, "JetKVM keyboard layout is '$current'; switching to $UK_LAYOUT")
             c.callRpc("setKeyboardLayout", JSONObject().put("layout", UK_LAYOUT)) { set ->
                 if (set.has("error")) AppLog.w(TAG, "Couldn't set keyboard layout: ${set.opt("error")}")
+                else AppLog.i(TAG, "JetKVM keyboard layout set to $UK_LAYOUT")
             }
         }
     }

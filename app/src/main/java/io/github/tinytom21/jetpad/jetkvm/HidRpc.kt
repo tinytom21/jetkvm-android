@@ -7,6 +7,7 @@ package io.github.tinytom21.jetpad.jetkvm
 object HidRpc {
     const val HANDSHAKE: Byte = 0x01
     const val KEYBOARD_REPORT: Byte = 0x02
+    const val KEYPRESS_REPORT: Byte = 0x05
     const val CANCEL_MACRO: Byte = 0x08
     const val TYPE_TEXT: Byte = 0x0A
     const val KEYBOARD_LED: Byte = 0x32
@@ -20,12 +21,18 @@ object HidRpc {
     /** Pause between key presses when the device types text, as in JetKVM's web UI. */
     const val TYPE_DELAY_MS = 20
 
+    /** Pause between key presses for pastes: quicker, still slow enough for PCs to keep up. */
+    const val PASTE_DELAY_MS = 10
+
     /** Longest piece of a paste per message, as in JetKVM's web UI. */
     const val TEXT_CHUNK_CHARS = 512
 
     fun handshake() = byteArrayOf(HANDSHAKE, VERSION)
 
     fun cancelMacro() = byteArrayOf(CANCEL_MACRO)
+
+    /** Press or release one key (HID code; modifiers are 0xE0..0xE7). */
+    fun keypress(code: Int, down: Boolean) = byteArrayOf(KEYPRESS_REPORT, code.toByte(), if (down) 1 else 0)
 
     /** The whole keyboard state: modifier bits and held keys (HID codes). */
     fun keyboardReport(modifier: Int, keys: IntArray): ByteArray {
@@ -56,7 +63,7 @@ object HidRpc {
             var flags = TYPE_TEXT_PASTE
             if (i == 0) flags = flags or TYPE_TEXT_FIRST
             if (i == pieces.lastIndex) flags = flags or TYPE_TEXT_LAST
-            typeText(flags, run, piece)
+            typeText(flags, run, piece, PASTE_DELAY_MS)
         }
     }
 
