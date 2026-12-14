@@ -1,6 +1,16 @@
 package io.github.tinytom21.jetpad.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +36,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun SetupScreen(initialAddress: String, onConnect: (String) -> Unit) {
+fun SetupScreen(
+    initialAddress: String,
+    onConnect: (String) -> Unit,
+    crashReport: String? = null,
+    onDismissCrash: () -> Unit = {},
+) {
     var address by rememberSaveable { mutableStateOf(initialAddress) }
     val submit = { if (address.isNotBlank()) onConnect(address.trim()) }
 
@@ -34,6 +49,7 @@ fun SetupScreen(initialAddress: String, onConnect: (String) -> Unit) {
         Column(
             modifier = Modifier
                 .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -58,6 +74,35 @@ fun SetupScreen(initialAddress: String, onConnect: (String) -> Unit) {
             )
             Button(onClick = submit, enabled = address.isNotBlank()) {
                 Text("Connect")
+            }
+            if (crashReport != null) CrashCard(crashReport, onDismissCrash)
+        }
+    }
+}
+
+@Composable
+private fun CrashCard(report: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    Card(modifier = Modifier.widthIn(max = 480.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Jetpad crashed last time", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Copy these details and send them to the developer. Then tap Connect to try again.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                report,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 12,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Jetpad crash report", report))
+                }) { Text("Copy details") }
+                OutlinedButton(onClick = onDismiss) { Text("Dismiss") }
             }
         }
     }

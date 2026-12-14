@@ -24,8 +24,9 @@ android {
         versionName = releaseVersion
         // Modern phones and tablets (including the Galaxy S23) are all 64-bit ARM; leaving
         // the other chip types out keeps the APK about a quarter of the size.
+        // Extra chip types can be added for testing, e.g. -Pjetpad.abis=arm64-v8a,x86_64 for an emulator.
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += (project.findProperty("jetpad.abis") as String? ?: "arm64-v8a").split(",")
         }
     }
 

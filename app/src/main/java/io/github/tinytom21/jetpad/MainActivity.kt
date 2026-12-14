@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.github.tinytom21.jetpad.ui.SessionScreen
@@ -24,14 +25,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                // Go straight to the desktop if a JetKVM is already set up.
-                var inSession by rememberSaveable { mutableStateOf(viewModel.store.address != null) }
+                var crashReport by remember { mutableStateOf(CrashReports.pending(this)) }
+                // Go straight to the desktop if a JetKVM is already set up, unless the app
+                // crashed last time (so a crash can't trap you in a loop).
+                var inSession by rememberSaveable {
+                    mutableStateOf(viewModel.store.address != null && crashReport == null)
+                }
                 if (inSession) {
                     SessionScreen(viewModel, window, onExit = { inSession = false })
                 } else {
                     SetupScreen(
                         initialAddress = viewModel.store.address.orEmpty(),
+                        crashReport = crashReport,
+                        onDismissCrash = {
+                            CrashReports.dismiss(this)
+                            crashReport = null
+                        },
                         onConnect = { address ->
+                            if (crashReport != null) {
+                                CrashReports.dismiss(this)
+                                crashReport = null
+                            }
                             viewModel.store.address = address
                             inSession = true
                         },

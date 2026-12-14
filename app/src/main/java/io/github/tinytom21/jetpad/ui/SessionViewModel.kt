@@ -34,9 +34,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     val eglBase: EglBase = EglBase.create()
 
     private val factory: PeerConnectionFactory by lazy {
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions()
-        )
+        // WebRTC itself is initialised in JetpadApp.
         PeerConnectionFactory.builder()
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase.eglBaseContext))
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true))
