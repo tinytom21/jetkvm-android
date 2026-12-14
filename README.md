@@ -13,7 +13,7 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 0 – Project, automatic builds, Obtainium releases | ✅ |
 | 1 – Connect and show the remote screen | ✅ |
 | 2 – Trackpad gestures | ✅ |
-| 3 – Keyboard, key strip, volume-button menu | ✅ needs real-device testing |
+| 3 – Keyboard, key strip, volume-button menu | ✅ |
 | 4 – Magnifier and boot panel | next |
 
 ## Controls
