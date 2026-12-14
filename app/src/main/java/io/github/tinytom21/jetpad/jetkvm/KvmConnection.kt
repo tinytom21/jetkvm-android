@@ -52,7 +52,7 @@ class KvmConnection(
 
     private var webSocket: WebSocket? = null
     private var peer: PeerConnection? = null
-    private var rpcChannel: DataChannel? = null
+    @Volatile private var rpcChannel: DataChannel? = null
     private var offerSent = false
     private var remoteDescriptionSet = false
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()

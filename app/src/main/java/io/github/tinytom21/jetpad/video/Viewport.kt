@@ -47,5 +47,56 @@ object ViewportMath {
         return Viewport(zoom, cx, cy)
     }
 
+    /** Remote-screen point (0..1) to view pixels. */
+    fun remoteToView(r: DisplayRect, nx: Float, ny: Float): Pair<Float, Float> =
+        Pair(r.left + nx * r.width, r.top + ny * r.height)
+
+    /** View pixels to remote-screen point (0..1, not clamped). */
+    fun viewToRemote(r: DisplayRect, x: Float, y: Float): Pair<Float, Float> =
+        Pair((x - r.left) / r.width, (y - r.top) / r.height)
+
+    /**
+     * Zooms by [factor] keeping the remote point under the view point ([focusX], [focusY])
+     * where it is (like pinch-zoom on a photo), then moves the view by ([panX], [panY]) pixels.
+     */
+    fun zoomAndPan(
+        viewW: Float, viewH: Float, videoW: Float, videoH: Float, viewport: Viewport,
+        factor: Float, focusX: Float, focusY: Float, panX: Float = 0f, panY: Float = 0f,
+    ): Viewport {
+        val before = displayRect(viewW, viewH, videoW, videoH, viewport)
+        val (fx, fy) = viewToRemote(before, focusX, focusY)
+        val zoom = (viewport.zoom * factor).coerceIn(1f, MAX_ZOOM)
+        val scale = fitScale(viewW, viewH, videoW, videoH) * zoom
+        val w = videoW * scale
+        val h = videoH * scale
+        // Choose the centre so (fx, fy) lands at (focus + pan).
+        val targetX = focusX + panX
+        val targetY = focusY + panY
+        val cx = fx - (targetX - viewW / 2f) / w
+        val cy = fy - (targetY - viewH / 2f) / h
+        return clamp(viewW, viewH, videoW, videoH, Viewport(zoom, cx, cy))
+    }
+
+    /**
+     * Moves the view the least amount needed to keep the remote point ([nx], [ny]) at least
+     * [margin] pixels inside the view. Used to follow the cursor when zoomed in.
+     */
+    fun follow(
+        viewW: Float, viewH: Float, videoW: Float, videoH: Float, viewport: Viewport,
+        nx: Float, ny: Float, margin: Float,
+    ): Viewport {
+        val r = displayRect(viewW, viewH, videoW, videoH, viewport)
+        val (x, y) = remoteToView(r, nx, ny)
+        val m = minOf(margin, viewW / 3f, viewH / 3f)
+        var dx = 0f
+        var dy = 0f
+        if (x < m) dx = m - x else if (x > viewW - m) dx = (viewW - m) - x
+        if (y < m) dy = m - y else if (y > viewH - m) dy = (viewH - m) - y
+        if (dx == 0f && dy == 0f) return viewport
+        // Moving the picture by (dx, dy) pixels shifts the centre the other way.
+        val v = Viewport(viewport.zoom, viewport.centerX - dx / r.width, viewport.centerY - dy / r.height)
+        return clamp(viewW, viewH, videoW, videoH, v)
+    }
+
     const val MAX_ZOOM = 6f
 }

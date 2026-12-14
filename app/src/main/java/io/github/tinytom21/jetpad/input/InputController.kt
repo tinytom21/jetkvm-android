@@ -1,0 +1,105 @@
+package io.github.tinytom21.jetpad.input
+
+import io.github.tinytom21.jetpad.video.Viewport
+import io.github.tinytom21.jetpad.video.ViewportMath
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Glue between touches, the on-screen view and the remote mouse. Main thread only.
+ *
+ * Holds the view's zoom/position ([viewport]) and the cursor ([cursor], 0..1 of the remote
+ * screen), applies [GestureAction]s to them, and sends the mouse through [mouse].
+ */
+class InputController(
+    private val mouse: MouseOutput,
+    initialViewport: Viewport,
+    private val onViewportSettled: (Viewport) -> Unit,
+) {
+    val interpreter = GestureInterpreter()
+    private val trackpad = Trackpad()
+
+    private val _viewport = MutableStateFlow(initialViewport)
+    val viewport: StateFlow<Viewport> = _viewport.asStateFlow()
+
+    private val _cursor = MutableStateFlow(Pair(trackpad.x, trackpad.y))
+    val cursor: StateFlow<Pair<Float, Float>> = _cursor.asStateFlow()
+
+    private var viewW = 0f
+    private var viewH = 0f
+    private var videoW = 0f
+    private var videoH = 0f
+
+    /** How close (px) the cursor may get to the edge of the phone screen before the view follows it. */
+    var followMargin = 140f
+
+    var directTouch: Boolean
+        get() = interpreter.directTouch
+        set(value) {
+            interpreter.directTouch = value
+        }
+
+    fun setViewSize(w: Int, h: Int) {
+        viewW = w.toFloat()
+        viewH = h.toFloat()
+        reclamp()
+    }
+
+    fun setVideoSize(w: Int, h: Int) {
+        videoW = w.toFloat()
+        videoH = h.toFloat()
+        reclamp()
+    }
+
+    private val ready get() = viewW > 0f && viewH > 0f && videoW > 0f && videoH > 0f
+
+    fun handle(actions: List<GestureAction>) {
+        if (!ready) return
+        for (a in actions) when (a) {
+            is GestureAction.MoveCursor -> {
+                val r = rect()
+                trackpad.move(a.dx, a.dy, a.dtMs, r.width, r.height)
+                cursorMoved(follow = true)
+            }
+            is GestureAction.PointAt -> {
+                val (nx, ny) = ViewportMath.viewToRemote(rect(), a.x, a.y)
+                trackpad.moveTo(nx, ny)
+                cursorMoved(follow = false)
+            }
+            is GestureAction.Click -> mouse.click(a.button)
+            is GestureAction.ButtonDown -> mouse.press(a.button)
+            is GestureAction.ButtonUp -> mouse.release(a.button)
+            is GestureAction.Scroll -> mouse.scroll(a.dx, a.dy)
+            is GestureAction.ZoomPan -> _viewport.value = ViewportMath.zoomAndPan(
+                viewW, viewH, videoW, videoH, _viewport.value, a.factor, a.focusX, a.focusY, a.panX, a.panY,
+            )
+            GestureAction.GestureEnded -> onViewportSettled(_viewport.value)
+        }
+    }
+
+    /** Fit the whole remote screen again. */
+    fun resetZoom() {
+        _viewport.value = Viewport()
+        onViewportSettled(_viewport.value)
+    }
+
+    /** Releases held buttons, e.g. when the touch is cancelled or the connection drops. */
+    fun releaseAll() = mouse.releaseAll()
+
+    private fun cursorMoved(follow: Boolean) {
+        _cursor.value = Pair(trackpad.x, trackpad.y)
+        mouse.moveTo(trackpad.hidX(), trackpad.hidY())
+        if (follow) {
+            _viewport.value = ViewportMath.follow(
+                viewW, viewH, videoW, videoH, _viewport.value, trackpad.x, trackpad.y, followMargin,
+            )
+        }
+    }
+
+    private fun rect() = ViewportMath.displayRect(viewW, viewH, videoW, videoH, _viewport.value)
+
+    private fun reclamp() {
+        if (ready) _viewport.value = ViewportMath.clamp(viewW, viewH, videoW, videoH, _viewport.value)
+    }
+}

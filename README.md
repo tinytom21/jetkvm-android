@@ -11,8 +11,24 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | Milestone | State |
 |---|---|
 | 0 – Project, automatic builds, Obtainium releases | ✅ |
-| 1 – Connect and show the remote screen | ✅ needs real-device testing |
-| 2 – Trackpad gestures | next |
+| 1 – Connect and show the remote screen | ✅ |
+| 2 – Trackpad gestures | ✅ needs real-device testing |
+| 3 – Keyboard | next |
+
+## Controls
+
+| Gesture | Does |
+|---|---|
+| 1 finger drag | Move the cursor (like a laptop trackpad) |
+| Tap | Left click |
+| Double-tap and hold, then drag | Click and drag (select text, move windows) |
+| 2 fingers: pinch / drag | Zoom / move around the remote screen |
+| 2-finger tap | Right click |
+| 3 fingers drag | Scroll at the cursor |
+| 3-finger tap | Middle click |
+| Back twice | Disconnect |
+
+When zoomed in, the view follows the cursor as it nears the edge of the phone's screen.
 
 ## Install
 

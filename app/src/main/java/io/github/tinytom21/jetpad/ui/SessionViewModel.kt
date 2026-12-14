@@ -5,6 +5,8 @@ import io.github.tinytom21.jetpad.AppLog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.tinytom21.jetpad.data.DeviceStore
+import io.github.tinytom21.jetpad.input.InputController
+import io.github.tinytom21.jetpad.input.MouseOutput
 import io.github.tinytom21.jetpad.jetkvm.KvmConnection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,6 +55,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private val sinkProxy = VideoSink { frame: VideoFrame -> videoSink?.onFrame(frame) }
 
     private var connection: KvmConnection? = null
+
+    /** Touch → mouse/zoom handling; the view's zoom and position are saved between sessions. */
+    val input = InputController(
+        mouse = MouseOutput { method, params -> connection?.sendRpc(method, params) },
+        initialViewport = store.viewport,
+        onViewportSettled = { store.viewport = it },
+    )
     private var retryJob: Job? = null
     private var attempt = 0
     private var wanted = false
@@ -70,6 +79,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         if (wanted) AppLog.i(TAG, "Disconnect requested")
         wanted = false
         retryJob?.cancel()
+        input.releaseAll() // don't leave a button held down on the PC
         connection?.close()
         connection = null
         _status.value = ConnectionStatus.Idle

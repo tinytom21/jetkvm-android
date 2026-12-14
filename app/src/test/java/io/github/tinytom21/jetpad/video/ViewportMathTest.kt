@@ -42,4 +42,46 @@ class ViewportMathTest {
         assertEquals(0.5f, v.centerY, eps)
         assertEquals(ViewportMath.MAX_ZOOM, ViewportMath.clamp(1920f, 1080f, 1920f, 1080f, Viewport(50f)).zoom, eps)
     }
+
+    @Test
+    fun pinchZoomKeepsThePointUnderTheFingers() {
+        val view = Pair(2340f, 1080f)
+        val start = Viewport()
+        // Pinch to 2x around a point right of centre.
+        val before = ViewportMath.displayRect(view.first, view.second, 1920f, 1080f, start)
+        val (fx, fy) = ViewportMath.viewToRemote(before, 1500f, 400f)
+        val zoomed = ViewportMath.zoomAndPan(view.first, view.second, 1920f, 1080f, start, 2f, 1500f, 400f)
+        assertEquals(2f, zoomed.zoom, eps)
+        val after = ViewportMath.displayRect(view.first, view.second, 1920f, 1080f, zoomed)
+        val (x, y) = ViewportMath.remoteToView(after, fx, fy)
+        assertEquals(1500f, x, 0.5f)
+        assertEquals(400f, y, 0.5f)
+    }
+
+    @Test
+    fun twoFingerPanMovesTheView() {
+        val z = Viewport(3f, 0.5f, 0.5f)
+        val panned = ViewportMath.zoomAndPan(1920f, 1080f, 1920f, 1080f, z, 1f, 960f, 540f, panX = 300f)
+        // Dragging right shows more of the left: centre moves left.
+        assertEquals(0.5f - 300f / (1920f * 3f), panned.centerX, eps)
+    }
+
+    @Test
+    fun followKeepsCursorInsideTheMargin() {
+        val z = Viewport(2f, 0.5f, 0.5f)
+        // At 2x the view shows remote x 0.25..0.75. Put the cursor at 0.9 (off screen right).
+        val v = ViewportMath.follow(1920f, 1080f, 1920f, 1080f, z, 0.9f, 0.5f, margin = 100f)
+        val r = ViewportMath.displayRect(1920f, 1080f, 1920f, 1080f, v)
+        val (x, _) = ViewportMath.remoteToView(r, 0.9f, 0.5f)
+        assertEquals(1920f - 100f, x, 0.5f)
+        // Already inside: nothing changes.
+        assertEquals(z, ViewportMath.follow(1920f, 1080f, 1920f, 1080f, z, 0.5f, 0.5f, margin = 100f))
+    }
+
+    @Test
+    fun followStopsAtTheRemoteEdge() {
+        val z = Viewport(2f, 0.5f, 0.5f)
+        val v = ViewportMath.follow(1920f, 1080f, 1920f, 1080f, z, 1f, 0.5f, margin = 100f)
+        assertEquals(0.75f, v.centerX, eps) // can't scroll past the right edge
+    }
 }

@@ -1,0 +1,169 @@
+package io.github.tinytom21.jetpad.input
+
+import io.github.tinytom21.jetpad.input.GestureAction.ButtonDown
+import io.github.tinytom21.jetpad.input.GestureAction.ButtonUp
+import io.github.tinytom21.jetpad.input.GestureAction.Click
+import io.github.tinytom21.jetpad.input.GestureAction.GestureEnded
+import io.github.tinytom21.jetpad.input.GestureAction.MoveCursor
+import io.github.tinytom21.jetpad.input.GestureAction.PointAt
+import io.github.tinytom21.jetpad.input.GestureAction.Scroll
+import io.github.tinytom21.jetpad.input.GestureAction.ZoomPan
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GestureInterpreterTest {
+    private val g = GestureInterpreter()
+    private fun p(id: Int, x: Float, y: Float) = TouchPoint(id, x, y)
+
+    /** Runs a sequence of (time, fingers) frames and returns all actions. */
+    private fun run(vararg frames: Pair<Long, List<TouchPoint>>): List<GestureAction> =
+        frames.flatMap { (t, pts) -> g.onTouch(pts, t) }
+
+    @Test
+    fun tapIsLeftClick() {
+        val a = run(0L to listOf(p(0, 100f, 100f)), 80L to emptyList())
+        assertEquals(listOf(Click(MouseButton.LEFT), GestureEnded), a)
+    }
+
+    @Test
+    fun slowPressWithoutMovingIsNotAClick() {
+        val a = run(0L to listOf(p(0, 100f, 100f)), 600L to emptyList())
+        assertEquals(listOf(GestureEnded), a)
+    }
+
+    @Test
+    fun oneFingerDragMovesCursorAfterSlop() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            10L to listOf(p(0, 110f, 100f)), // within slop: nothing yet
+            20L to listOf(p(0, 160f, 100f)),
+            30L to listOf(p(0, 200f, 120f)),
+            40L to emptyList(),
+        )
+        val moves = a.filterIsInstance<MoveCursor>()
+        assertEquals(2, moves.size)
+        assertEquals(50f, moves[0].dx, 0.01f)
+        assertEquals(40f, moves[1].dx, 0.01f)
+        assertEquals(20f, moves[1].dy, 0.01f)
+        assertFalse(a.any { it is Click })
+    }
+
+    @Test
+    fun doubleTapAndHoldThenDragIsClickDrag() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            60L to emptyList(), // first tap -> click
+            200L to listOf(p(0, 100f, 100f)), // second press inside the window
+            260L to listOf(p(0, 200f, 100f)), // drag
+            300L to listOf(p(0, 250f, 100f)),
+            900L to emptyList(),
+        )
+        assertEquals(Click(MouseButton.LEFT), a[0])
+        val down = a.indexOf(ButtonDown(MouseButton.LEFT))
+        val up = a.indexOf(ButtonUp(MouseButton.LEFT))
+        assertTrue(down in 1 until up)
+        assertTrue(a.subList(down, up).any { it is MoveCursor })
+    }
+
+    @Test
+    fun doubleTapIsTwoClicks() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)), 60L to emptyList(),
+            150L to listOf(p(0, 102f, 101f)), 210L to emptyList(),
+        )
+        assertEquals(2, a.count { it == Click(MouseButton.LEFT) })
+        assertFalse(a.any { it is ButtonDown })
+    }
+
+    @Test
+    fun tripleTapDoesNotTurnIntoADrag() {
+        // After a double-tap, a third quick press shouldn't start a drag window.
+        run(0L to listOf(p(0, 100f, 100f)), 60L to emptyList(), 150L to listOf(p(0, 100f, 100f)), 210L to emptyList())
+        val a = run(300L to listOf(p(0, 100f, 100f)), 360L to listOf(p(0, 200f, 100f)), 400L to emptyList())
+        assertFalse(a.any { it is ButtonDown })
+    }
+
+    @Test
+    fun twoFingerTapIsRightClick() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            20L to listOf(p(0, 100f, 100f), p(1, 300f, 100f)),
+            100L to listOf(p(1, 300f, 100f)),
+            120L to emptyList(),
+        )
+        assertEquals(listOf(Click(MouseButton.RIGHT), GestureEnded), a)
+    }
+
+    @Test
+    fun pinchZooms() {
+        val a = run(
+            0L to listOf(p(0, 100f, 500f), p(1, 300f, 500f)),
+            50L to listOf(p(0, 50f, 500f), p(1, 350f, 500f)),
+            100L to emptyList(),
+        )
+        val z = a.filterIsInstance<ZoomPan>().single()
+        assertEquals(1.5f, z.factor, 0.01f)
+        assertEquals(200f, z.focusX, 0.01f)
+        assertFalse(a.any { it is Click })
+    }
+
+    @Test
+    fun liftingOneOfTwoFingersDoesNotMoveTheCursor() {
+        val a = run(
+            0L to listOf(p(0, 100f, 500f), p(1, 300f, 500f)),
+            50L to listOf(p(0, 50f, 500f), p(1, 350f, 500f)),
+            60L to listOf(p(1, 350f, 500f)),
+            80L to listOf(p(1, 450f, 500f)),
+            100L to emptyList(),
+        )
+        assertFalse(a.any { it is MoveCursor })
+    }
+
+    @Test
+    fun threeFingerDragScrolls() {
+        val a = run(
+            0L to listOf(p(0, 100f, 500f), p(1, 200f, 500f), p(2, 300f, 500f)),
+            50L to listOf(p(0, 100f, 400f), p(1, 200f, 400f), p(2, 300f, 400f)),
+            100L to emptyList(),
+        )
+        val s = a.filterIsInstance<Scroll>().single()
+        assertEquals(-100f, s.dy, 0.01f)
+        assertFalse(a.any { it is ZoomPan })
+    }
+
+    @Test
+    fun threeFingerTapIsMiddleClick() {
+        val a = run(
+            0L to listOf(p(0, 100f, 500f), p(1, 200f, 500f)),
+            10L to listOf(p(0, 100f, 500f), p(1, 200f, 500f), p(2, 300f, 500f)),
+            90L to emptyList(),
+        )
+        assertEquals(listOf(Click(MouseButton.MIDDLE), GestureEnded), a)
+    }
+
+    @Test
+    fun directTouchPointsAndClicksWhereYouTouch() {
+        g.directTouch = true
+        val a = run(0L to listOf(p(0, 640f, 360f)), 400L to emptyList())
+        assertEquals(listOf(PointAt(640f, 360f), Click(MouseButton.LEFT), GestureEnded), a)
+    }
+
+    @Test
+    fun directTouchDragHoldsTheButton() {
+        g.directTouch = true
+        val a = run(0L to listOf(p(0, 100f, 100f)), 50L to listOf(p(0, 200f, 100f)), 90L to emptyList())
+        assertEquals(PointAt(100f, 100f), a[0])
+        assertEquals(ButtonDown(MouseButton.LEFT), a[1])
+        assertEquals(PointAt(200f, 100f), a[2])
+        assertEquals(ButtonUp(MouseButton.LEFT), a[3])
+    }
+
+    @Test
+    fun cancelReleasesADrag() {
+        run(0L to listOf(p(0, 100f, 100f)), 60L to emptyList(), 200L to listOf(p(0, 100f, 100f)),
+            260L to listOf(p(0, 200f, 100f)))
+        assertEquals(listOf(ButtonUp(MouseButton.LEFT), GestureEnded), g.cancel())
+    }
+}
