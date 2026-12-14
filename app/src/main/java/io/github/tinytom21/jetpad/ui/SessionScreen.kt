@@ -1,6 +1,13 @@
 package io.github.tinytom21.jetpad.ui
 
+import android.content.ClipboardManager
 import android.view.Window
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -23,17 +30,9 @@ import android.annotation.SuppressLint
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntSize
 import io.github.tinytom21.jetpad.input.InputController
 import io.github.tinytom21.jetpad.input.TouchPoint
-import io.github.tinytom21.jetpad.video.Viewport
-import io.github.tinytom21.jetpad.video.ViewportMath
 import androidx.compose.material3.TextButton
 import io.github.tinytom21.jetpad.AppLog
 import androidx.compose.runtime.Composable
@@ -58,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tinytom21.jetpad.video.VideoTextureView
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Unit) {
     val context = LocalContext.current
@@ -137,33 +137,109 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         }
     }
 
+    // Keyboard, key strip and menu.
+    val captureView = remember {
+        KeyboardCaptureView(context).apply { sink = viewModel.keySink }
+    }
+    val imeVisible = WindowInsets.isImeVisible
+    val stripVisible by viewModel.stripVisible.collectAsStateWithLifecycle()
+    val directTouch by viewModel.directTouch.collectAsStateWithLifecycle()
+    val modifierStates by viewModel.keyboard.modifiers.collectAsStateWithLifecycle()
+    val deviceVersion by viewModel.deviceVersion.collectAsStateWithLifecycle()
+    var menuOpen by remember { mutableStateOf(false) }
+    val toggleKeyboard = {
+        if (imeVisible) captureView.hideKeyboard() else captureView.showKeyboard()
+    }
+    val latestToggleKeyboard by rememberUpdatedState(toggleKeyboard)
+    DisposableEffect(Unit) {
+        viewModel.volumeKeys = { up ->
+            if (up) menuOpen = !menuOpen else latestToggleKeyboard()
+        }
+        onDispose { viewModel.volumeKeys = null }
+    }
+    BackHandler(enabled = menuOpen) { menuOpen = false }
+    LaunchedEffect(Unit) {
+        viewModel.hints.collect { hint = Hint(it) }
+    }
+
+    val live = status is ConnectionStatus.Connected && hasVideo
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+        // The desktop shrinks to sit above the key strip and the phone keyboard.
+        Column(modifier = Modifier.fillMaxSize().imePadding()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
 
-        val showStatus = !(status is ConnectionStatus.Connected && hasVideo)
-        AnimatedVisibility(
-            visible = showStatus,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            StatusCard(
-                status,
-                onRetry = { viewModel.connect() },
-                onChangeDevice = exit,
-                onCopyLog = { AppLog.copyToClipboard(context) },
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !live,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    StatusCard(
+                        status,
+                        onRetry = { viewModel.connect() },
+                        onChangeDevice = exit,
+                        onCopyLog = { AppLog.copyToClipboard(context) },
+                    )
+                }
+
+                LaunchedEffect(live) {
+                    if (live) hint = Hint("Drag to move · tap to click · volume up for the menu")
+                }
+                HintBubble(hint)
+            }
+            if (live && (stripVisible || imeVisible)) {
+                KeyStrip(
+                    modifierStates = modifierStates,
+                    keyboardOpen = imeVisible,
+                    onModifier = viewModel.keyboard::toggle,
+                    onKey = viewModel.keyboard::tap,
+                    onToggleKeyboard = toggleKeyboard,
+                )
+            }
+        }
+        // Invisible: receives the phone keyboard's typing.
+        AndroidView(factory = { captureView }, modifier = Modifier.size(1.dp))
+
+        if (menuOpen) {
+            val close = { menuOpen = false }
+            SessionMenu(
+                title = "JetKVM" + (deviceVersion?.let { " $it" } ?: ""),
+                items = listOf(
+                    MenuItem(if (imeVisible) "Hide keyboard" else "Keyboard") {
+                        close()
+                        toggleKeyboard()
+                    },
+                    MenuItem("Key strip", on = stripVisible) { viewModel.setStripVisible(!stripVisible) },
+                    MenuItem("Direct touch", on = directTouch) { viewModel.setDirectTouch(!directTouch) },
+                    MenuItem("Zoom to fit") {
+                        input.resetZoom()
+                        close()
+                    },
+                    MenuItem("Paste from phone") {
+                        close()
+                        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
+                        viewModel.paste(text?.toString().orEmpty())
+                    },
+                    MenuItem("Ctrl+Alt+Del") {
+                        viewModel.ctrlAltDel()
+                        close()
+                    },
+                    MenuItem("Release all keys") {
+                        viewModel.keyboard.releaseAll()
+                        input.releaseAll()
+                        close()
+                    },
+                    MenuItem("Disconnect") { exit() },
+                ),
+                onClose = close,
             )
         }
-
-        val live = status is ConnectionStatus.Connected && hasVideo
-        LaunchedEffect(live) {
-            if (live) hint = Hint("Drag to move · tap to click · 2 fingers zoom · 3 fingers scroll")
-        }
-        HintBubble(hint)
     }
 }
 

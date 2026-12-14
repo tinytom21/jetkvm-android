@@ -5,13 +5,19 @@ import io.github.tinytom21.jetpad.AppLog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.tinytom21.jetpad.data.DeviceStore
+import io.github.tinytom21.jetpad.input.HidKeys
 import io.github.tinytom21.jetpad.input.InputController
+import io.github.tinytom21.jetpad.input.KeyboardOutput
+import io.github.tinytom21.jetpad.input.UkLayout
 import io.github.tinytom21.jetpad.input.MouseOutput
 import io.github.tinytom21.jetpad.jetkvm.KvmConnection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -56,12 +62,84 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private var connection: KvmConnection? = null
 
+    /** Keyboard: phone keyboard typing, the key strip and its sticky modifiers. */
+    val keyboard = KeyboardOutput(send = { method, params -> connection?.sendRpc(method, params) })
+
     /** Touch → mouse/zoom handling; the view's zoom and position are saved between sessions. */
     val input = InputController(
         mouse = MouseOutput { method, params -> connection?.sendRpc(method, params) },
         initialViewport = store.viewport,
         onViewportSettled = { store.viewport = it },
-    )
+        onPointerUsed = { keyboard.consumeOnce() },
+    ).apply { directTouch = store.directTouch }
+
+    /** Short messages for the user ("Can't type …"). */
+    private val _hints = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val hints: SharedFlow<String> = _hints.asSharedFlow()
+
+    private val _stripVisible = MutableStateFlow(store.stripVisible)
+    val stripVisible: StateFlow<Boolean> = _stripVisible.asStateFlow()
+
+    private val _directTouch = MutableStateFlow(store.directTouch)
+    val directTouch: StateFlow<Boolean> = _directTouch.asStateFlow()
+
+    /** Set by the session screen: what the volume keys do while it is showing. */
+    var volumeKeys: ((up: Boolean) -> Unit)? = null
+
+    private var pasteJob: Job? = null
+
+    /** Where the phone keyboard's typing goes. */
+    val keySink = object : KeyboardCaptureView.Sink {
+        override fun text(text: String) {
+            val skipped = keyboard.type(text)
+            if (skipped.isNotEmpty()) cantType(skipped)
+        }
+
+        override fun key(hidCode: Int, modifiers: Int) = keyboard.tap(hidCode, modifiers)
+    }
+
+    fun setStripVisible(visible: Boolean) {
+        _stripVisible.value = visible
+        store.stripVisible = visible
+    }
+
+    fun setDirectTouch(on: Boolean) {
+        _directTouch.value = on
+        store.directTouch = on
+        input.directTouch = on
+    }
+
+    fun ctrlAltDel() = keyboard.tap(HidKeys.DELETE, HidKeys.MOD_CTRL or HidKeys.MOD_ALT)
+
+    /** Types [text] out on the PC at a steady pace (UK layout). */
+    fun paste(text: String) {
+        pasteJob?.cancel()
+        val clean = UkLayout.normalize(text).take(MAX_PASTE)
+        if (clean.isEmpty()) {
+            hint("Nothing to paste: the phone's clipboard has no text")
+            return
+        }
+        if (clean.length > 40) hint("Typing ${clean.length} characters…")
+        pasteJob = viewModelScope.launch {
+            val skipped = StringBuilder()
+            for (c in clean) {
+                if (connection == null) return@launch
+                skipped.append(keyboard.type(c.toString()))
+                delay(PASTE_CHAR_MS)
+            }
+            if (skipped.isNotEmpty()) cantType(skipped.toString())
+        }
+    }
+
+    private fun cantType(chars: String) {
+        // Whole characters (emoji are two chars), each once.
+        val shown = chars.codePoints().distinct().limit(5).toArray().joinToString("") { String(Character.toChars(it)) }
+        hint("Can't type “$shown” with a UK keyboard")
+    }
+
+    fun hint(text: String) {
+        _hints.tryEmit(text)
+    }
     private var retryJob: Job? = null
     private var attempt = 0
     private var wanted = false
@@ -79,7 +157,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         if (wanted) AppLog.i(TAG, "Disconnect requested")
         wanted = false
         retryJob?.cancel()
-        input.releaseAll() // don't leave a button held down on the PC
+        pasteJob?.cancel()
+        // Don't leave a button or key held down on the PC.
+        input.releaseAll()
+        keyboard.releaseAll()
         connection?.close()
         connection = null
         _status.value = ConnectionStatus.Idle
@@ -103,6 +184,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     if (connection !== c) return@launch
                     attempt = 0
                     _status.value = ConnectionStatus.Connected
+                    keyboard.resync()
                 }
             }
 
@@ -143,6 +225,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "SessionViewModel"
+        private const val MAX_PASTE = 20_000
+        private const val PASTE_CHAR_MS = 15L
         fun backoffSeconds(attempt: Int): Int = when {
             attempt <= 1 -> 1
             attempt == 2 -> 2

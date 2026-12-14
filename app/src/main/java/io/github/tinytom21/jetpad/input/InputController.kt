@@ -16,6 +16,8 @@ class InputController(
     private val mouse: MouseOutput,
     initialViewport: Viewport,
     private val onViewportSettled: (Viewport) -> Unit,
+    /** Called after a click, the end of a drag or a scroll (lets one-shot Ctrl/Shift go). */
+    private val onPointerUsed: () -> Unit = {},
 ) {
     val interpreter = GestureInterpreter()
     private val trackpad = Trackpad()
@@ -28,6 +30,8 @@ class InputController(
 
     // Cursor position before each recent move (move time, x, y), for UndoMovesAfter.
     private val history = ArrayDeque<Triple<Long, Float, Float>>()
+
+    private var scrolled = false
 
     private var viewW = 0f
     private var viewH = 0f
@@ -79,15 +83,28 @@ class InputController(
                     cursorMoved(follow = true)
                 }
             }
-            is GestureAction.Click -> mouse.click(a.button)
+            is GestureAction.Click -> {
+                mouse.click(a.button)
+                onPointerUsed()
+            }
             is GestureAction.ButtonDown -> mouse.press(a.button)
-            is GestureAction.ButtonUp -> mouse.release(a.button)
-            is GestureAction.Scroll -> mouse.scroll(a.dx, a.dy)
+            is GestureAction.ButtonUp -> {
+                mouse.release(a.button)
+                onPointerUsed()
+            }
+            is GestureAction.Scroll -> {
+                scrolled = true
+                mouse.scroll(a.dx, a.dy)
+            }
             is GestureAction.ZoomPan -> _viewport.value = ViewportMath.zoomAndPan(
                 viewW, viewH, videoW, videoH, _viewport.value, a.factor, a.focusX, a.focusY, a.panX, a.panY,
             )
             GestureAction.GestureEnded -> {
                 history.clear()
+                if (scrolled) {
+                    scrolled = false
+                    onPointerUsed()
+                }
                 onViewportSettled(_viewport.value)
             }
         }

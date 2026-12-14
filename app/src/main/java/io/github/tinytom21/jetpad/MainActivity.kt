@@ -1,6 +1,7 @@
 package io.github.tinytom21.jetpad
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -54,4 +55,22 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    // While the desktop is showing, volume up opens the menu and volume down the keyboard.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val handler = viewModel.volumeKeys
+        if (handler != null && isVolumeKey(keyCode)) {
+            if (event.repeatCount == 0) handler(keyCode == KeyEvent.KEYCODE_VOLUME_UP)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (viewModel.volumeKeys != null && isVolumeKey(keyCode)) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun isVolumeKey(keyCode: Int) =
+        keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
 }

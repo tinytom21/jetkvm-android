@@ -12,8 +12,9 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 |---|---|
 | 0 – Project, automatic builds, Obtainium releases | ✅ |
 | 1 – Connect and show the remote screen | ✅ |
-| 2 – Trackpad gestures | ✅ needs real-device testing |
-| 3 – Keyboard | next |
+| 2 – Trackpad gestures | ✅ |
+| 3 – Keyboard, key strip, volume-button menu | ✅ needs real-device testing |
+| 4 – Magnifier and boot panel | next |
 
 ## Controls
 
@@ -29,6 +30,24 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | Back twice | Disconnect |
 
 When zoomed in, the view follows the cursor as it nears the edge of the phone's screen.
+
+| Button | Does |
+|---|---|
+| Volume up | Open or close the menu |
+| Volume down | Show or hide the phone keyboard |
+
+### Keyboard
+
+- The phone keyboard types straight onto the PC as you press keys. Text is typed for a
+  **UK keyboard layout**, so the PC should be set to English (UK).
+- The **key strip** along the bottom has Ctrl, Shift, Alt and Win, then a row you can swipe
+  sideways: Esc, Tab, arrows, Home/End/PgUp/PgDn/Del/Ins/PrtSc, F1–F12, Ctrl+Alt+Del,
+  Alt+Tab and Alt+F4. Arrows, Tab, PgUp/PgDn and Del repeat while held.
+- Modifiers are sticky: **tap** Ctrl and it's held for the next key *or click* (Ctrl-click,
+  Shift-click, Ctrl-scroll to zoom); **double-tap** to lock it on; tap again to let go.
+  Tapping Win twice opens the Start menu.
+- The menu can hide the key strip, turn on direct touch, zoom to fit, paste the phone's
+  clipboard (typed out), send Ctrl+Alt+Del, and release any stuck keys.
 
 ## Install
 
