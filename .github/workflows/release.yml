@@ -1,10 +1,17 @@
 name: Release
 
-# Push a tag like v0.1.0 to build a signed APK and publish it as a GitHub Release,
-# which Obtainium picks up.
+# Builds a signed APK and publishes it as a GitHub Release, which Obtainium picks up.
+# Start it either way:
+#   - Actions tab → Release → Run workflow, and type the version (e.g. v0.1.0); or
+#   - push a tag like v0.1.0.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. v0.1.0"
+        required: true
 
 permissions:
   contents: write
@@ -12,7 +19,16 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version || github.ref_name }}
     steps:
+      - name: Check version
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Version must look like v1.2.3 or v1.2.3-beta1 (got '$VERSION')."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
       - uses: actions/setup-java@v6
@@ -40,23 +56,29 @@ jobs:
 
       - name: Build signed release APK
         env:
-          JETPAD_VERSION: ${{ github.ref_name }}
+          JETPAD_VERSION: ${{ env.VERSION }}
           JETPAD_KEYSTORE: ${{ runner.temp }}/release.jks
           JETPAD_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           JETPAD_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           JETPAD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "jetpad-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "jetpad-${VERSION}.apk"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prerelease=""
-          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "jetpad-${GITHUB_REF_NAME}.apk" \
-            --title "Jetpad $GITHUB_REF_NAME" --generate-notes $prerelease
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            # A release made by hand on GitHub: just attach the APK.
+            gh release upload "$VERSION" "jetpad-${VERSION}.apk" --clobber
+          else
+            prerelease=""
+            case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+            # Creates the tag at this commit if it doesn't exist yet.
+            gh release create "$VERSION" "jetpad-${VERSION}.apk" --target "$GITHUB_SHA" \
+              --title "Jetpad $VERSION" --generate-notes $prerelease
+          fi
 
       - name: Remove signing key
         if: always()

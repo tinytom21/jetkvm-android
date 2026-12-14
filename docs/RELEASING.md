@@ -47,10 +47,12 @@ and delete any other copies.
 
 ## Making a release
 
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
+Either:
+
+- **On GitHub (works from a phone):** open the repo's **Actions** tab, choose **Release** on
+  the left, tap **Run workflow**, type the version (for example `v0.1.0`) and run it. It
+  releases the latest commit on `main` and creates the tag itself.
+- **From a computer:** `git tag v0.1.0 && git push origin v0.1.0`
 
 The **Release** workflow builds `jetpad-v0.1.0.apk`, signs it and publishes the release.
 Tags with a dash (`v0.2.0-beta1`) are marked as pre-releases. To get those in Obtainium,
