@@ -49,6 +49,8 @@ class MainActivity : ComponentActivity() {
                                 CrashReports.dismiss(this)
                                 crashReport = null
                             }
+                            // A saved password belongs to the JetKVM it was typed for.
+                            if (address != viewModel.store.address) viewModel.forgetPassword()
                             viewModel.store.address = address
                             inSession = true
                         },

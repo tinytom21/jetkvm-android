@@ -20,7 +20,8 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 7 – Settings: cursor speed, layout, macros, jiggler, virtual media, Wake-on-LAN, updates | ✅ |
 | 8 – Sound from the PC | ✅ |
 | 9 – Bluetooth keyboard and mouse | ✅ (mouse tested) |
-| 10 – Menu tidy-up: grouped sections, distinct buttons | ✅ needs real-device testing |
+| 10 – Menu tidy-up: grouped sections, distinct buttons, pages with back | ✅ needs real-device testing |
+| – Password support, unlocked with the fingerprint | ✅ untested (no password set) |
 | 11 – Power control (ATX) | once the hardware is wired |
 
 ## Controls
@@ -83,6 +84,14 @@ Menu → **Settings**:
   image stored on the JetKVM, as a USB CD-ROM or disk on the PC; eject.
 - **Wake-on-LAN:** wake PCs on the JetKVM's network; add or remove them.
 - **JetKVM:** version, check for and install updates, automatic updates, restart the JetKVM.
+
+### Password
+
+If the JetKVM has a password, the app asks for it when connecting. Tick **Remember** and it's
+kept on the phone, encrypted with a key in the phone's secure hardware that only your
+fingerprint (or face unlock) opens; after that the fingerprint prompt appears instead.
+The login itself lasts while the app runs, so reconnecting doesn't ask again. Settings →
+JetKVM → **Forget the saved password** removes it, as does changing to another JetKVM.
 
 ### Bluetooth mouse and keyboard
 

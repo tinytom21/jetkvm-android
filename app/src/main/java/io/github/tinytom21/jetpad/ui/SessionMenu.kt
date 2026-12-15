@@ -214,8 +214,8 @@ private fun SwitchTile(item: MenuItem, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(item.icon, contentDescription = null, tint = if (on) SwitchAccent else Color.Gray, modifier = Modifier.size(22.dp))
-        Text(item.label, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        Text(item.label, color = Color.White, fontSize = 14.sp, lineHeight = 16.sp, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
         // A small switch: the knob sits right when on.
         Box(
             Modifier

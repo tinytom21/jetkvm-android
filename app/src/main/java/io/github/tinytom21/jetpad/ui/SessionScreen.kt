@@ -177,30 +177,55 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     val directTouch by viewModel.directTouch.collectAsStateWithLifecycle()
     val modifierStates by viewModel.keyboard.modifiers.collectAsStateWithLifecycle()
     val deviceVersion by viewModel.deviceVersion.collectAsStateWithLifecycle()
-    var menuOpen by remember { mutableStateOf(false) }
+    // The menu and the pages under it; back goes up one level, empty = closed.
+    var pages by remember { mutableStateOf(emptyList<MenuPage>()) }
+    val menuOpen = pages.isNotEmpty()
+    val openPage = { page: MenuPage -> pages = pages + page }
+    val back = { pages = pages.dropLast(1) }
+    val closeMenu = { pages = emptyList() }
     var bootOpen by remember { mutableStateOf(false) }
     var restartAsk by remember { mutableStateOf(false) }
-    var videoOpen by remember { mutableStateOf(false) }
     val videoInfo by viewModel.video.collectAsStateWithLifecycle()
     val sound by viewModel.sound.collectAsStateWithLifecycle()
-    var settingsOpen by remember { mutableStateOf(false) }
     val settingsInfo by viewModel.settings.state.collectAsStateWithLifecycle()
     val cursorSpeed by viewModel.cursorSpeed.collectAsStateWithLifecycle()
     val mouseSpeed by viewModel.mouseSpeed.collectAsStateWithLifecycle()
     val bootDowns by viewModel.bootDowns.collectAsStateWithLifecycle()
+    val passwordSaved by viewModel.passwordSaved.collectAsStateWithLifecycle()
+    // Saving a just-typed password needs a fingerprint (its key only works after one).
+    val saveRequest by viewModel.saveRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(saveRequest) {
+        if (saveRequest) {
+            val cipher = viewModel.saveCipher()
+            if (cipher != null) {
+                askFingerprint(context, "Remember the JetKVM password", "Your fingerprint will unlock it next time",
+                    cipher, onSuccess = viewModel::finishSave, onCancel = viewModel::cancelSave)
+            }
+        }
+    }
     val toggleKeyboard = {
         if (imeVisible) captureView.hideKeyboard() else captureView.showKeyboard()
     }
     val latestToggleKeyboard by rememberUpdatedState(toggleKeyboard)
+    val latestImeVisible by rememberUpdatedState(imeVisible)
     DisposableEffect(Unit) {
         viewModel.volumeKeys = { up ->
-            if (up) menuOpen = !menuOpen else latestToggleKeyboard()
+            when {
+                !up -> latestToggleKeyboard()
+                pages.isNotEmpty() -> pages = emptyList()
+                else -> {
+                    // The menu needs the room, and the keyboard would cover it.
+                    if (latestImeVisible) captureView.hideKeyboard()
+                    pages = listOf(MenuPage.Main)
+                }
+            }
         }
         onDispose { viewModel.volumeKeys = null }
     }
     // A real mouse drives the PC (captured, so the phone shows no pointer) except while a menu
     // or page is open, when it works the app's buttons instead.
-    val mouseToPc = !(menuOpen || videoOpen || settingsOpen || restartAsk)
+    val askingPassword = status is ConnectionStatus.NeedsPassword || status == ConnectionStatus.LoggingIn
+    val mouseToPc = !(menuOpen || restartAsk || askingPassword)
     val latestMouseToPc by rememberUpdatedState(mouseToPc)
     val mouseForwarder = remember { MouseForwarder(input) }
     DisposableEffect(captureView) {
@@ -226,14 +251,13 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         }
     }
     // A real keyboard types on the PC, except while Settings (with its text boxes) is open.
-    DisposableEffect(settingsOpen) {
-        viewModel.physicalKeys = if (settingsOpen) null else viewModel::onPhysicalKey
+    val inSettings = pages.lastOrNull() is MenuPage.Settings || askingPassword
+    DisposableEffect(inSettings) {
+        viewModel.physicalKeys = if (inSettings) null else viewModel::onPhysicalKey
         onDispose { viewModel.physicalKeys = null }
     }
     BackHandler(enabled = bootOpen && !menuOpen) { bootOpen = false }
-    BackHandler(enabled = videoOpen) { videoOpen = false }
-    BackHandler(enabled = settingsOpen) { settingsOpen = false }
-    BackHandler(enabled = menuOpen) { menuOpen = false }
+    BackHandler(enabled = menuOpen) { back() }
     LaunchedEffect(Unit) {
         viewModel.hints.collect { hint = Hint(it) }
     }
@@ -255,7 +279,17 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.Center),
                 ) {
-                    StatusCard(
+                    if (status is ConnectionStatus.NeedsPassword || status == ConnectionStatus.LoggingIn) {
+                        PasswordCard(
+                            status = status,
+                            biometricAvailable = remember { viewModel.biometricAvailable },
+                            onSubmit = viewModel::submitPassword,
+                            unlockCipher = viewModel::unlockCipher,
+                            onUnlocked = viewModel::unlocked,
+                            onTypeInstead = viewModel::typePasswordInstead,
+                            onChangeDevice = exit,
+                        )
+                    } else StatusCard(
                         status,
                         video = videoInfo,
                         onWake = viewModel::wakePc,
@@ -304,19 +338,22 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 onDismiss = { restartAsk = false },
             )
         }
-        if (settingsOpen) {
-            SettingsPanel(
+        when (val page = pages.lastOrNull()) {
+            is MenuPage.Settings -> SettingsPanel(
+                section = page.section,
                 info = settingsInfo,
                 settings = viewModel.settings,
                 cursorSpeed = cursorSpeed,
                 onCursorSpeed = viewModel::setCursorSpeed,
                 mouseSpeed = mouseSpeed,
                 onMouseSpeed = viewModel::setMouseSpeed,
-                onClose = { settingsOpen = false },
+                passwordSaved = passwordSaved,
+                onForgetPassword = viewModel::forgetPassword,
+                onOpen = { openPage(MenuPage.Settings(it)) },
+                onBack = back,
+                onDismiss = closeMenu,
             )
-        }
-        if (videoOpen) {
-            VideoPanel(
+            MenuPage.Video -> VideoPanel(
                 info = videoInfo,
                 onQuality = viewModel::setQuality,
                 onOsVideo = { viewModel.setOsServicesVideo(enabled = it) },
@@ -324,11 +361,13 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 sound = sound,
                 onSound = viewModel::setSound,
                 onVolume = viewModel::setVolume,
-                onClose = { videoOpen = false },
+                onBack = back,
+                onDismiss = closeMenu,
             )
+            else -> {}
         }
-        if (menuOpen) {
-            val close = { menuOpen = false }
+        if (pages.lastOrNull() == MenuPage.Main) {
+            val close = closeMenu
             SessionMenu(
                 title = "JetKVM" + (deviceVersion?.let { " $it" } ?: ""),
                 subtitle = when {
@@ -399,14 +438,11 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                         MenuItem("Video & sound", Icons.Filled.Videocam) {
                             viewModel.refreshVideo()
                             viewModel.refreshSound()
-                            videoOpen = true
-                            close()
+                            openPage(MenuPage.Video)
                         },
                         MenuItem("Settings", Icons.Filled.Settings) {
                             viewModel.settings.refresh()
-                            if (imeVisible) captureView.hideKeyboard()
-                            settingsOpen = true
-                            close()
+                            openPage(MenuPage.Settings())
                         },
                     ),
                     onShareLog = {
@@ -471,6 +507,7 @@ private fun StatusCard(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when (status) {
+            is ConnectionStatus.NeedsPassword, ConnectionStatus.LoggingIn -> {}
             is ConnectionStatus.Idle, is ConnectionStatus.Connecting, ConnectionStatus.Connected -> {
                 CircularProgressIndicator(modifier = Modifier.size(32.dp))
                 Text(

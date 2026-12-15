@@ -11,6 +11,7 @@ import io.github.tinytom21.jetpad.AppLog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.tinytom21.jetpad.data.DeviceStore
+import io.github.tinytom21.jetpad.data.PasswordVault
 import io.github.tinytom21.jetpad.input.GuestClipboard
 import io.github.tinytom21.jetpad.input.HidKeys
 import io.github.tinytom21.jetpad.input.InputController
@@ -21,8 +22,12 @@ import io.github.tinytom21.jetpad.input.MouseOutput
 import io.github.tinytom21.jetpad.input.PhysicalKeyboard
 import io.github.tinytom21.jetpad.input.RestartCommand
 import io.github.tinytom21.jetpad.jetkvm.DeviceSettings
+import io.github.tinytom21.jetpad.jetkvm.KvmAuth
 import io.github.tinytom21.jetpad.jetkvm.KvmConnection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import javax.crypto.Cipher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +87,15 @@ sealed interface ConnectionStatus {
     data object Connected : ConnectionStatus
     data class Retrying(val reason: String, val seconds: Int) : ConnectionStatus
     data class Failed(val reason: String) : ConnectionStatus
+
+    /**
+     * The JetKVM has a password. [message] says what went wrong, if anything; with [unlock],
+     * a saved password can be opened with the phone's fingerprint.
+     */
+    data class NeedsPassword(val message: String? = null, val unlock: Boolean = false) : ConnectionStatus
+
+    /** Logging in. */
+    data object LoggingIn : ConnectionStatus
 }
 
 class SessionViewModel(app: Application) : AndroidViewModel(app) {
@@ -530,7 +544,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         lateinit var c: KvmConnection
         // Callbacks arrive on the connection's thread; hop to the main thread and ignore
         // anything from a connection that has since been replaced.
-        c = KvmConnection(address, factory, httpClient, sinkProxy, object : KvmConnection.Listener {
+        c = KvmConnection(address, factory, httpClient, sinkProxy, authCookie = authCookie, listener = object : KvmConnection.Listener {
             override fun onDeviceVersion(version: String?) {
                 _deviceVersion.value = version
             }
@@ -557,6 +571,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     message.optJSONObject("params")?.let(::applyVideoState)
                 }
             }
+
+            override fun onAuthRequired() {
+                viewModelScope.launch { if (connection === c) authRequired() }
+            }
         })
         connection = c
         c.start()
@@ -566,6 +584,144 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
      * The JetKVM types text with its own keyboard layout setting; make sure it's UK, to match
      * the PCs.
      */
+    // --- Password (only when the JetKVM has one) ----------------------------------------
+
+    /** The login for this app run; kept in memory only, so reconnects don't ask again. */
+    private var authCookie: String? = null
+    private val vault = PasswordVault(app)
+    private val _passwordSaved = MutableStateFlow(vault.saved)
+    val passwordSaved: StateFlow<Boolean> = _passwordSaved.asStateFlow()
+
+    /** A password to keep once the fingerprint confirms it (the key needs it to encrypt). */
+    private var passwordToSave: String? = null
+    private val _saveRequest = MutableStateFlow(false)
+
+    /** True while a just-entered password waits for a fingerprint to be saved. */
+    val saveRequest: StateFlow<Boolean> = _saveRequest.asStateFlow()
+
+    val biometricAvailable: Boolean get() = vault.biometricAvailable()
+
+    private fun authRequired() {
+        AppLog.i(TAG, "The JetKVM wants a password" + if (authCookie != null) " (login expired)" else "")
+        connection = null
+        val expired = authCookie != null
+        authCookie = null
+        if (!wanted) return
+        when {
+            vault.saved && !vault.biometric -> {
+                // Saved without a fingerprint lock (the phone has none): log in straight away.
+                val password = vault.decryptCipher()?.let(vault::open)
+                if (password != null) login(password, remember = false, fromVault = true)
+                else askPassword(null)
+            }
+            else -> askPassword(if (expired) "The JetKVM's login expired" else null)
+        }
+    }
+
+    private fun askPassword(message: String?) {
+        _passwordSaved.value = vault.saved
+        _status.value = ConnectionStatus.NeedsPassword(message, unlock = vault.saved && vault.biometric)
+    }
+
+    /** The typed password; [remember] keeps it on this phone (behind the fingerprint if there is one). */
+    fun submitPassword(password: String, remember: Boolean) {
+        if (password.isEmpty()) return
+        wanted = true
+        login(password, remember, fromVault = false)
+    }
+
+    /** A cipher for the fingerprint prompt to unlock the saved password (null: type it instead). */
+    fun unlockCipher(): Cipher? = vault.decryptCipher().also {
+        if (it == null) askPassword("The saved password can't be opened any more: type it once more")
+    }
+
+    /** The fingerprint unlocked [cipher]: log in with the saved password. */
+    fun unlocked(cipher: Cipher) {
+        val password = vault.open(cipher)
+        if (password == null) {
+            vault.forget()
+            askPassword("The saved password can't be opened any more: type it once more")
+            return
+        }
+        wanted = true
+        login(password, remember = false, fromVault = true)
+    }
+
+    /** Type the password instead of using the fingerprint (keeps the saved one). */
+    fun typePasswordInstead() {
+        _status.value = ConnectionStatus.NeedsPassword(null, unlock = false)
+    }
+
+    /** A cipher for the fingerprint prompt that saves the password just used. */
+    fun saveCipher(): Cipher? = try {
+        vault.encryptCipher(biometric = true)
+    } catch (e: Exception) {
+        AppLog.w(TAG, "Can't make a fingerprint key: ${e.javaClass.simpleName}")
+        cancelSave()
+        null
+    }
+
+    fun finishSave(cipher: Cipher) {
+        passwordToSave?.let { vault.save(cipher, it, biometric = true) }
+        hint("Password saved: your fingerprint unlocks it next time")
+        cancelSave()
+    }
+
+    fun cancelSave() {
+        passwordToSave = null
+        _saveRequest.value = false
+        _passwordSaved.value = vault.saved
+    }
+
+    fun forgetPassword() {
+        vault.forget()
+        authCookie = null
+        _passwordSaved.value = false
+    }
+
+    private fun login(password: String, remember: Boolean, fromVault: Boolean) {
+        val address = store.address ?: return
+        _status.value = ConnectionStatus.LoggingIn
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { KvmAuth.login(httpClient, address, password) }
+            when (result) {
+                is KvmAuth.Result.Ok -> {
+                    authCookie = result.cookie
+                    if (remember) remember(password)
+                    attempt = 0
+                    open()
+                }
+                KvmAuth.Result.NoPassword -> {
+                    authCookie = null
+                    open()
+                }
+                KvmAuth.Result.WrongPassword -> if (fromVault) {
+                    vault.forget()
+                    askPassword("The saved password is no longer right: type the new one")
+                } else {
+                    askPassword("Wrong password")
+                }
+                is KvmAuth.Result.TooManyAttempts ->
+                    askPassword("Too many wrong tries: wait ${result.seconds} seconds, then try again")
+                is KvmAuth.Result.Failed -> askPassword(result.reason)
+            }
+        }
+    }
+
+    private fun remember(password: String) {
+        if (vault.biometricAvailable()) {
+            passwordToSave = password
+            _saveRequest.value = true
+        } else {
+            try {
+                vault.save(vault.encryptCipher(biometric = false), password, biometric = false)
+                _passwordSaved.value = true
+            } catch (e: Exception) {
+                AppLog.w(TAG, "Couldn't save the password: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     /** JetKVM settings (Menu → Settings). */
     val settings = DeviceSettings(
         scope = viewModelScope,

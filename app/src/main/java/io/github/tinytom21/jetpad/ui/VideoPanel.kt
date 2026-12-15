@@ -40,34 +40,10 @@ fun VideoPanel(
     sound: SoundInfo,
     onSound: (Boolean) -> Unit,
     onVolume: (Float) -> Unit,
-    onClose: () -> Unit,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xB3000000))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .safeDrawingPadding()
-                .padding(16.dp)
-                .widthIn(max = 480.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF21B1F27))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Video & sound", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f))
-                Text("Close", color = Color(0xFF9DB7FF), fontSize = 14.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClose).padding(8.dp))
-            }
-
+    PageFrame("Video & sound", onBack, onDismiss) {
             val viaOs = info.source == "guest"
             Text(
                 buildString {
@@ -148,7 +124,6 @@ fun VideoPanel(
                     fontSize = 13.sp,
                 )
             }
-        }
     }
 }
 

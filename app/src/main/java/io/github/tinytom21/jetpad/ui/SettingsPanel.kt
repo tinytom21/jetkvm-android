@@ -40,6 +40,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.tinytom21.jetpad.jetkvm.DeviceSettings
 import io.github.tinytom21.jetpad.jetkvm.SettingsInfo
 import io.github.tinytom21.jetpad.jetkvm.WolDevice
@@ -47,112 +55,123 @@ import io.github.tinytom21.jetpad.jetkvm.WolDevice
 private val Accent = Color(0xFF9DB7FF)
 private val Dim = Color.LightGray
 
-/** Menu → Settings: cursor speed, then the JetKVM's own settings. */
+/** The pages under Settings. */
+enum class SettingsSection(val title: String, val icon: ImageVector) {
+    CURSOR("Cursor & mouse", Icons.Filled.Mouse),
+    KEYBOARD("Keyboard & macros", Icons.Filled.Keyboard),
+    JIGGLER("Mouse jiggler", Icons.Filled.Autorenew),
+    MEDIA("Virtual media", Icons.Filled.Album),
+    WOL("Wake-on-LAN", Icons.Filled.PowerSettingsNew),
+    DEVICE("JetKVM", Icons.Filled.Memory),
+}
+
+/**
+ * Menu → Settings: with [section] null, the list of sections; else that section's page.
+ * Back (the arrow or the phone's back) goes up one level.
+ */
 @Composable
 fun SettingsPanel(
+    section: SettingsSection?,
     info: SettingsInfo,
     settings: DeviceSettings,
     cursorSpeed: Pair<Float, Float>,
     onCursorSpeed: (speed: Float, acceleration: Float) -> Unit,
     mouseSpeed: Float,
     onMouseSpeed: (Float) -> Unit,
-    onClose: () -> Unit,
+    passwordSaved: Boolean,
+    onForgetPassword: () -> Unit,
+    onOpen: (SettingsSection) -> Unit,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xB3000000))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .safeDrawingPadding()
-                .imePadding()
-                .padding(12.dp)
-                .widthIn(max = 520.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF71B1F27))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Settings", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f))
-                Link("Close", onClose)
+    PageFrame(section?.title ?: "Settings", onBack, onDismiss) {
+        info.busy?.let { Text(it, color = Accent, fontSize = 13.sp) }
+        when (section) {
+            null -> for (s in SettingsSection.entries) {
+                PageLink(s.title, s.icon, summary(s, info, cursorSpeed)) { onOpen(s) }
             }
-            info.busy?.let { Text(it, color = Accent, fontSize = 13.sp) }
 
-            Section("Cursor")
-            val (speed, accel) = cursorSpeed
-            SliderRow("Speed", speed, 0.2f..1.6f, "%.1f×".format(speed)) { onCursorSpeed(it, accel) }
-            SliderRow("Flick boost", accel, 0f..1.6f, if (accel < 0.05f) "off" else "%.1f".format(accel)) {
-                onCursorSpeed(speed, it)
+            SettingsSection.CURSOR -> {
+                Label("Touch trackpad")
+                val (speed, accel) = cursorSpeed
+                SliderRow("Speed", speed, 0.2f..1.6f, "%.1f×".format(speed)) { onCursorSpeed(it, accel) }
+                SliderRow("Flick boost", accel, 0f..1.6f, if (accel < 0.05f) "off" else "%.1f".format(accel)) {
+                    onCursorSpeed(speed, it)
+                }
+                Link("Reset to default") { onCursorSpeed(0.6f, 0.8f) }
+                Label("Bluetooth mouse")
+                SliderRow("Speed", mouseSpeed, 0.3f..3f, "%.1f×".format(mouseSpeed), onMouseSpeed)
             }
-            Link("Reset to default") { onCursorSpeed(0.6f, 0.8f) }
-            Label("Bluetooth mouse")
-            SliderRow("Speed", mouseSpeed, 0.3f..3f, "%.1f×".format(mouseSpeed), onMouseSpeed)
 
-            Section("Keyboard")
-            KeyboardLayout(info) { settings.setLayout(it) }
-            Label("Macros")
-            if (info.macros.isEmpty()) {
-                Note("No macros yet. Make them in the JetKVM web UI (Settings → Keyboard) and they appear here.")
-            } else {
-                for (row in info.macros.chunked(2)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (m in row) Choice(m.name, false, Modifier.weight(1f)) { settings.runMacro(m) }
-                        if (row.size == 1) Box(Modifier.weight(1f))
+            SettingsSection.KEYBOARD -> {
+                KeyboardLayout(info) { settings.setLayout(it) }
+                Label("Macros")
+                if (info.macros.isEmpty()) {
+                    Note("No macros yet. Make them in the JetKVM web UI (Settings → Keyboard) and they appear here.")
+                } else {
+                    for (row in info.macros.chunked(2)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (m in row) Choice(m.name, false, Modifier.weight(1f)) { settings.runMacro(m) }
+                            if (row.size == 1) Box(Modifier.weight(1f))
+                        }
                     }
                 }
             }
 
-            Section("Mouse jiggler")
-            Note("Moves the mouse slightly now and then so the PC doesn't sleep or lock.")
-            OnOff(info.jiggler) { settings.setJiggler(it) }
+            SettingsSection.JIGGLER -> {
+                Note("Moves the mouse slightly now and then so the PC doesn't sleep or lock.")
+                OnOff(info.jiggler) { settings.setJiggler(it) }
+            }
 
-            Section("Virtual media (USB drive)")
-            VirtualMedia(info, settings)
+            SettingsSection.MEDIA -> VirtualMedia(info, settings)
 
-            Section("Wake-on-LAN")
-            WakeOnLan(info, settings) { device ->
+            SettingsSection.WOL -> WakeOnLan(info, settings) { device ->
                 confirm = "Remove ${device.name} from the list?" to { settings.removeWol(device) }
             }
 
-            Section("JetKVM")
-            Note(
-                "Software ${info.appVersion ?: "…"}" + (info.systemVersion?.let { ", system $it" } ?: ""),
-            )
-            val update = info.update
-            when {
-                info.checkingUpdate -> Note("Checking for updates…")
-                update == null -> {}
-                update.error != null -> Note("Update check: ${update.error}")
-                update.available -> Note(
-                    "Update available: " + listOfNotNull(
-                        update.remoteApp?.takeIf { update.appUpdate }?.let { "software $it" },
-                        update.remoteSystem?.takeIf { update.systemUpdate }?.let { "system $it" },
-                    ).joinToString(", "),
-                )
-                else -> Note("Up to date.")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Choice("Check for updates", false, Modifier.weight(1f)) { settings.checkUpdate() }
-                if (update?.available == true) {
-                    Choice("Install update", true, Modifier.weight(1f)) {
-                        confirm = "Install the update? The JetKVM restarts when it's done and the picture " +
-                            "goes away for a minute or two." to { settings.installUpdate() }
+            SettingsSection.DEVICE -> {
+                Note("Software ${info.appVersion ?: "…"}" + (info.systemVersion?.let { ", system $it" } ?: ""))
+                val update = info.update
+                when {
+                    info.checkingUpdate -> Note("Checking for updates…")
+                    update == null -> {}
+                    update.error != null -> Note("Update check: ${update.error}")
+                    update.available -> Note(
+                        "Update available: " + listOfNotNull(
+                            update.remoteApp?.takeIf { update.appUpdate }?.let { "software $it" },
+                            update.remoteSystem?.takeIf { update.systemUpdate }?.let { "system $it" },
+                        ).joinToString(", "),
+                    )
+                    else -> Note("Up to date.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Choice("Check for updates", false, Modifier.weight(1f)) { settings.checkUpdate() }
+                    if (update?.available == true) {
+                        Choice("Install update", true, Modifier.weight(1f)) {
+                            confirm = "Install the update? The JetKVM restarts when it's done and the picture " +
+                                "goes away for a minute or two." to { settings.installUpdate() }
+                        }
                     }
                 }
-            }
-            Label("Automatic updates")
-            OnOff(info.autoUpdate) { settings.setAutoUpdate(it) }
-            Choice("Restart the JetKVM", false, Modifier.fillMaxWidth()) {
-                confirm = "Restart the JetKVM? (Not the PC.) The picture goes away for about a minute, " +
-                    "then the app reconnects." to { settings.rebootJetKvm() }
+                Label("Automatic updates")
+                OnOff(info.autoUpdate) { settings.setAutoUpdate(it) }
+                Label("Password")
+                if (passwordSaved) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Note("Saved on this phone (unlocked with your fingerprint where the phone has one).")
+                    }
+                    Link("Forget the saved password") {
+                        confirm = "Forget the JetKVM password saved on this phone? You'll type it next time." to
+                            onForgetPassword
+                    }
+                } else {
+                    Note("None saved. If the JetKVM has a password, the app asks for it when connecting.")
+                }
+                Choice("Restart the JetKVM", false, Modifier.fillMaxWidth()) {
+                    confirm = "Restart the JetKVM? (Not the PC.) The picture goes away for about a minute, " +
+                        "then the app reconnects." to { settings.rebootJetKvm() }
+                }
             }
         }
     }
@@ -170,6 +189,26 @@ fun SettingsPanel(
         )
     }
 }
+
+/** The one-line summary under each section in the Settings list. */
+private fun summary(section: SettingsSection, info: SettingsInfo, cursorSpeed: Pair<Float, Float>): String? =
+    when (section) {
+        SettingsSection.CURSOR -> "Trackpad speed %.1f×".format(cursorSpeed.first)
+        SettingsSection.KEYBOARD -> listOfNotNull(
+            (info.layouts.firstOrNull { it.id == info.layout }?.name ?: info.layout),
+            info.macros.size.takeIf { it > 0 }?.let { "$it macro" + if (it == 1) "" else "s" },
+        ).joinToString(" · ")
+        SettingsSection.JIGGLER -> when (info.jiggler) {
+            true -> "On"
+            false -> "Off"
+            null -> null
+        }
+        SettingsSection.MEDIA -> info.media?.let { "Mounted: ${it.name}" } ?: "Nothing mounted"
+        SettingsSection.WOL -> if (info.wol.isEmpty()) "No PCs added" else info.wol.joinToString(", ") { it.name }
+        SettingsSection.DEVICE -> info.appVersion?.let {
+            "Version $it" + if (info.update?.available == true) " · update available" else ""
+        }
+    }
 
 @Composable
 private fun KeyboardLayout(info: SettingsInfo, onPick: (String) -> Unit) {

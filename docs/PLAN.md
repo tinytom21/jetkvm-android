@@ -133,7 +133,6 @@ Milestones 1–3 are the "already better than the browser" point.
 
 - Tablet layout tuning
 - Multiple JetKVMs
-- Password and fingerprint unlock, if a password is ever set
 - Relative-mouse mode for stubborn BIOS screens
 
 ## How we'll work

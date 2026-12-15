@@ -40,12 +40,17 @@ class KvmConnection(
     private val httpClient: OkHttpClient,
     private val videoSink: VideoSink,
     private val listener: Listener,
+    /** The login cookie ("authToken=…") when the JetKVM has a password; null otherwise. */
+    private val authCookie: String? = null,
 ) {
     interface Listener {
         fun onDeviceVersion(version: String?)
         fun onConnected()
         fun onFailed(reason: String, retry: Boolean)
         fun onRpcMessage(message: JSONObject)
+
+        /** The JetKVM wants a (fresh) login: it has a password, or the login expired. */
+        fun onAuthRequired()
     }
 
     private val thread = HandlerThread("jetpad-kvm").apply { start() }
@@ -64,6 +69,7 @@ class KvmConnection(
     private var remoteDescriptionSet = false
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
     private var finished = false
+    private var authRequired = false
     private var connected = false
 
     fun start() = handler.post { openSignaling() }
@@ -168,6 +174,7 @@ class KvmConnection(
         val request = Request.Builder()
             .url(url)
             .header("Origin", SignalingProtocol.originFor(url))
+            .apply { authCookie?.let { header("Cookie", it) } }
             .build()
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -185,7 +192,8 @@ class KvmConnection(
                 handler.post {
                     // The device closes signaling with "session expired" when a password is set.
                     if (reason.contains("expired", ignoreCase = true)) {
-                        finish("This JetKVM needs a password, which Jetpad doesn't support yet", retry = false)
+                        authRequired = true
+                        finish("The JetKVM's login expired", retry = false)
                     } else if (!connected) {
                         finish("The JetKVM closed the connection ($code ${reason.ifEmpty { "no reason" }})", retry = true)
                     }
@@ -205,7 +213,10 @@ class KvmConnection(
                     "headers=${response?.headers?.toMultimap()}; body=$body", t)
                 handler.post {
                     if (connected) return@post
-                    if (code == 401 || code == 403) {
+                    if (code == 401) {
+                        authRequired = true
+                        finish("The JetKVM needs its password", retry = false)
+                    } else if (code == 403) {
                         val why = body?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""
                         finish("The JetKVM refused the connection (HTTP $code)$why", retry = false)
                     } else {
@@ -453,7 +464,7 @@ class KvmConnection(
         peer = null
         webSocket?.close(1000, null)
         webSocket = null
-        if (reason != null) listener.onFailed(reason, retry)
+        if (authRequired) listener.onAuthRequired() else if (reason != null) listener.onFailed(reason, retry)
         thread.quitSafely()
     }
 
