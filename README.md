@@ -36,6 +36,7 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 3 fingers drag | Scroll at the cursor |
 | 3-finger tap | Middle click |
 | Rest one finger still | Magnifier around the cursor (follows it until you lift) |
+| Rest one finger still, then tap **Hold left** | Keeps the left button down: lift and stroke again as often as you like to drag something a long way; tap the picture to let go. Rest still mid double-tap drag and lift to get the same choice. The pop-up also has **Right click**. |
 | Back twice | Disconnect |
 
 When zoomed in, the view follows the cursor as it nears the edge of the phone's screen.

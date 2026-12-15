@@ -217,4 +217,61 @@ class GestureInterpreterTest {
         )
         assertFalse(a.any { it is GestureAction.UndoMovesAfter })
     }
+
+    @Test
+    fun heldLeftSurvivesLiftsAndATapReleasesIt() {
+        assertEquals(listOf(ButtonDown(MouseButton.LEFT)), g.holdLeft())
+        assertTrue(g.leftHeld)
+        // Two strokes with a lift between: the cursor moves, nothing clicks or releases.
+        val strokes = run(
+            1000L to listOf(p(0, 100f, 100f)),
+            1020L to listOf(p(0, 200f, 100f)),
+            1200L to emptyList(),
+            1500L to listOf(p(0, 100f, 100f)),
+            1520L to listOf(p(0, 200f, 100f)),
+            1700L to emptyList(),
+        )
+        assertTrue(strokes.any { it is MoveCursor })
+        assertFalse(strokes.any { it is Click || it is ButtonUp || it is ButtonDown })
+        assertTrue(g.leftHeld)
+        // A quick tap lets go instead of clicking.
+        val tap = run(2000L to listOf(p(0, 100f, 100f)), 2060L to emptyList())
+        assertEquals(listOf(ButtonUp(MouseButton.LEFT), GestureEnded), tap)
+        assertFalse(g.leftHeld)
+        // The release tap doesn't start a double-tap drag.
+        val next = run(2200L to listOf(p(0, 100f, 100f)), 2260L to listOf(p(0, 200f, 100f)), 2400L to emptyList())
+        assertFalse(next.any { it is ButtonDown })
+    }
+
+    @Test
+    fun doubleTapDragKeepsButtonWhenLiftedWithPopUpShowing() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            60L to emptyList(),
+            200L to listOf(p(0, 100f, 100f)),
+            260L to listOf(p(0, 200f, 100f)),
+        )
+        assertTrue(a.contains(ButtonDown(MouseButton.LEFT)))
+        g.keepHeldOnLift = true
+        val lift = run(1200L to emptyList())
+        assertFalse(lift.any { it is ButtonUp })
+        assertTrue(g.leftHeld)
+        assertFalse(g.keepHeldOnLift)
+        // Locking it now sends nothing more: the button is already down.
+        assertEquals(emptyList<GestureAction>(), g.holdLeft())
+        assertEquals(listOf(ButtonUp(MouseButton.LEFT)), g.releaseLeft())
+    }
+
+    @Test
+    fun doubleTapDragStillReleasesWithoutPopUp() {
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            60L to emptyList(),
+            200L to listOf(p(0, 100f, 100f)),
+            260L to listOf(p(0, 200f, 100f)),
+            400L to emptyList(),
+        )
+        assertTrue(a.contains(ButtonUp(MouseButton.LEFT)))
+        assertFalse(g.leftHeld)
+    }
 }

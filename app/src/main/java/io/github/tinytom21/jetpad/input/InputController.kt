@@ -110,6 +110,16 @@ class InputController(
         }
     }
 
+    /** The left button is being held down between strokes. */
+    val leftHeld: Boolean get() = interpreter.leftHeld
+
+    /** Press the left button and keep it down until [releaseLeft] or a tap. */
+    fun holdLeft() = handle(interpreter.holdLeft())
+
+    fun releaseLeft() = handle(interpreter.releaseLeft())
+
+    fun rightClick() = handle(listOf(GestureAction.Click(MouseButton.RIGHT)))
+
     /** Where the cursor is on the phone's screen (view pixels), or null before video starts. */
     fun cursorInView(): Pair<Float, Float>? =
         if (ready) ViewportMath.remoteToView(rect(), trackpad.x, trackpad.y) else null

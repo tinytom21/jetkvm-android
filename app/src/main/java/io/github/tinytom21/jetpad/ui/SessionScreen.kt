@@ -148,9 +148,14 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         magnifier.enabled = magnifierOn
         if (!magnifierOn) magnifier.hide()
     }
+    val screenDensity = androidx.compose.ui.platform.LocalDensity.current.density
+    val holdPill = remember { HoldPill(input, screenDensity) }
     DisposableEffect(videoView) {
-        videoView.setOnTouchListener(TouchForwarder(input, magnifier) { mouseSeen() })
-        onDispose { magnifier.hide() }
+        videoView.setOnTouchListener(TouchForwarder(input, magnifier, holdPill) { mouseSeen() })
+        onDispose {
+            magnifier.hide()
+            holdPill.reset()
+        }
     }
     val viewport by input.viewport.collectAsStateWithLifecycle()
     LaunchedEffect(viewport) { videoView.setViewport(viewport) }
@@ -263,6 +268,10 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     }
 
     val live = status is ConnectionStatus.Connected && hasVideo
+    // Don't leave the left button held down behind the menu or across a reconnect.
+    LaunchedEffect(live, menuOpen) {
+        if (!live || menuOpen) holdPill.reset()
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -272,6 +281,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         Column(modifier = Modifier.fillMaxSize().imePadding()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+                if (live) HoldPillView(holdPill, viewSize)
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !live,
@@ -461,6 +471,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
 private class TouchForwarder(
     private val input: InputController,
     private val magnifier: CursorMagnifier,
+    private val holdPill: HoldPill,
     /** A real mouse clicked on the picture (before it was captured). */
     private val onMouse: () -> Unit,
 ) : View.OnTouchListener {
@@ -470,9 +481,11 @@ private class TouchForwarder(
             onMouse()
             return true
         }
+        holdPill.beforeTouch(event)
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             input.handle(input.interpreter.cancel())
             magnifier.onTouch(event)
+            holdPill.afterTouch(event)
             return true
         }
         // On a finger lifting, the event still lists it; leave it out.
@@ -485,6 +498,7 @@ private class TouchForwarder(
             .map { TouchPoint(event.getPointerId(it), event.getX(it), event.getY(it)) }
         input.handle(input.interpreter.onTouch(points, event.eventTime))
         magnifier.onTouch(event)
+        holdPill.afterTouch(event)
         return true
     }
 }

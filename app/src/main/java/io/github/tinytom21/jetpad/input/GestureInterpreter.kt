@@ -51,6 +51,11 @@ data class TouchPoint(val id: Int, val x: Float, val y: Float)
  * Once a gesture has used several fingers it stays that kind until every finger is lifted,
  * so lifting fingers one at a time doesn't suddenly move the cursor.
  *
+ * Left-button hold: [holdLeft] presses the left button and keeps it down between gestures, so
+ * the thumb can lift and stroke again while dragging something a long way; a tap releases it.
+ * A drag that lifts while [keepHeldOnLift] is set (the hold pop-up is showing) keeps its button
+ * down the same way.
+ *
  * A touch that starts within [bounceMs] of the previous lift is treated as a bounce (a thumb
  * briefly touching again as it lifts): it can still move the cursor but never clicks.
  *
@@ -65,6 +70,13 @@ class GestureInterpreter(
     private val liftWobblePx: Float = 36f,
 ) {
     var directTouch = false
+
+    /** The left button is being kept down between gestures (see [holdLeft]). */
+    var leftHeld = false
+        private set
+
+    /** Set while the hold pop-up shows: a drag that lifts now keeps its button down. */
+    var keepHeldOnLift = false
 
     private enum class Mode { NONE, ONE, TWO, THREE }
 
@@ -139,12 +151,34 @@ class GestureInterpreter(
         return out
     }
 
+    /** Press the left button (if a drag hasn't already) and keep it down until [releaseLeft] or a tap. */
+    fun holdLeft(): List<GestureAction> {
+        if (leftHeld) return emptyList()
+        leftHeld = true
+        if (dragging) {
+            // Mid-drag: the button is already down; it just stays down at the lift.
+            dragging = false
+            return emptyList()
+        }
+        return listOf(GestureAction.ButtonDown(MouseButton.LEFT))
+    }
+
+    /** Let go of a held left button. */
+    fun releaseLeft(): List<GestureAction> {
+        if (!leftHeld) return emptyList()
+        leftHeld = false
+        lastTapUpTime = -10_000L
+        return listOf(GestureAction.ButtonUp(MouseButton.LEFT))
+    }
+
     /** The system took the touch away (e.g. a system gesture): end without clicking. */
     fun cancel(): List<GestureAction> {
         if (mode == Mode.NONE) return emptyList()
         val out = mutableListOf<GestureAction>()
-        if (dragging) out += GestureAction.ButtonUp(MouseButton.LEFT)
+        if (dragging && keepHeldOnLift) leftHeld = true
+        else if (dragging) out += GestureAction.ButtonUp(MouseButton.LEFT)
         dragging = false
+        keepHeldOnLift = false
         out += GestureAction.GestureEnded
         mode = Mode.NONE
         maxFingers = 0
@@ -182,7 +216,7 @@ class GestureInterpreter(
         if (!moved && hypot(p.x - s.x, p.y - s.y) > touchSlop) {
             moved = true
             // Double-tap then drag (or any drag in direct-touch mode) holds the left button.
-            if (secondTapCandidate || directTouch) {
+            if ((secondTapCandidate || directTouch) && !leftHeld) {
                 out += GestureAction.ButtonDown(MouseButton.LEFT)
                 dragging = true
             }
@@ -223,7 +257,20 @@ class GestureInterpreter(
         val quick = timeMs - downTime <= tapTimeoutMs
         liftWobble(timeMs)?.let { out += it }
         when {
+            dragging && keepHeldOnLift -> {
+                // Lifted while the hold pop-up shows: keep the button down.
+                dragging = false
+                leftHeld = true
+                lastTapUpTime = -10_000L
+            }
             bounce && !dragging -> Unit // a bounce never clicks
+            leftHeld && !moved && quick -> {
+                // A tap ends the hold (and drops whatever was being dragged).
+                leftHeld = false
+                out += GestureAction.ButtonUp(MouseButton.LEFT)
+                lastTapUpTime = -10_000L
+            }
+            leftHeld -> Unit // strokes while holding never click
             dragging -> {
                 out += GestureAction.ButtonUp(MouseButton.LEFT)
                 dragging = false
@@ -244,6 +291,7 @@ class GestureInterpreter(
         last.clear()
         recent.clear()
         lastGestureEndTime = timeMs
+        keepHeldOnLift = false
     }
 
     /** If the finger only wobbled a little just before lifting, undo that last bit. */
