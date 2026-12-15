@@ -32,10 +32,10 @@ haven't been tried; reports either way are useful.
 | Sound from the PC | ✅ Tested |
 | Bluetooth mouse | ✅ Tested |
 | Menu and settings pages with back | ✅ Tested |
-| Hold pop-up (Hold left / Right click) | ⚠️ Lightly tested |
+| Hold pop-up (Hold left / Right click) | ✅ Tested |
 | Other Settings: macros, jiggler, Wake-on-LAN, ISO from a web address, updates, restarting the JetKVM | ⚠️ Shown and wired up, not all tried |
-| Direct touch mode | ⚠️ Not tried recently |
-| Restart PC (from the boot panel) | ❌ Not tested |
+| Direct touch mode | ✅ Tested |
+| Restart PC (from the boot panel) | ✅ Tested on Linux; not yet on Windows |
 | Bluetooth keyboard | ❌ Not tested (no keyboard to hand) |
 | JetKVM with a password, fingerprint unlock | ❌ Not tested (author's JetKVM has no password) |
 | Power control (ATX) | Not built yet |
