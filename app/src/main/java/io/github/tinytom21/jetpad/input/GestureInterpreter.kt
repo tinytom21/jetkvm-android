@@ -92,6 +92,9 @@ class GestureInterpreter(
     private var lastTapUpTime = -10_000L
     private var secondTapCandidate = false
     private var dragging = false
+
+    /** A double-tap drag (or direct-touch drag) has the left button down right now. */
+    val isDragging: Boolean get() = dragging
     private var lastGestureEndTime = -10_000L
     private var bounce = false
 

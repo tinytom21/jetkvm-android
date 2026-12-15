@@ -43,8 +43,10 @@ import kotlin.math.roundToInt
  * and strokes again, so something can be dragged further than one swipe; a tap on the picture
  * (or on the pill) lets go.
  *
- * Rest still in the middle of a double-tap drag and the pill appears too: lift then, and the
- * button stays down for a moment so "Hold left" can be tapped; if it isn't, the drag drops.
+ * Rest still a little longer in the middle of a double-tap drag and the pill appears too: lift
+ * then, and the button stays down for a moment so "Hold left" can be tapped. If it isn't, the
+ * drag drops after a moment, or at once when the picture is touched (that touch then works
+ * as normal, so a double tap straight after is still a double click).
  */
 class HoldPill(private val input: InputController, private val density: Float) {
     /** Where the pill is (view px, where the finger rested) and what it shows; null = hidden. */
@@ -59,7 +61,11 @@ class HoldPill(private val input: InputController, private val density: Float) {
     private var oneFinger = false
     private var anchorX = 0f
     private var anchorY = 0f
-    private val showSoon = Runnable { offer() }
+    private val showSoon = Runnable {
+        // Mid-drag, wait a little longer: a short pause to aim before dropping is normal.
+        if (input.interpreter.isDragging) handler.postDelayed(showNow, DRAG_EXTRA_MS) else offer()
+    }
+    private val showNow = Runnable { offer() }
     private val hideSoon = Runnable { if (state?.held != true) state = null }
     private val dropSoon = Runnable {
         // The drag lifted with the pill showing but "Hold left" wasn't tapped: drop it.
@@ -73,15 +79,16 @@ class HoldPill(private val input: InputController, private val density: Float) {
                 handler.removeCallbacks(hideSoon)
                 handler.removeCallbacks(dropSoon)
                 val s = state
-                // Stroking again with the button still down counts as keeping it held.
-                if (s != null && s.held && !s.locked) state = s.copy(locked = true)
+                // A drag lifted with the pill up, and "Hold left" wasn't tapped: drop it now,
+                // so this touch is an ordinary one.
+                if (s != null && s.held && !s.locked) release()
                 if (s != null && !s.held) state = null
                 oneFinger = true
                 restartWait(event)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 oneFinger = false
-                handler.removeCallbacks(showSoon)
+                cancelWait()
             }
             MotionEvent.ACTION_MOVE -> if (oneFinger &&
                 hypot(event.x - anchorX, event.y - anchorY) > STILL_SLOP_DP * density
@@ -95,7 +102,7 @@ class HoldPill(private val input: InputController, private val density: Float) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 oneFinger = false
-                handler.removeCallbacks(showSoon)
+                cancelWait()
             }
         }
     }
@@ -121,8 +128,13 @@ class HoldPill(private val input: InputController, private val density: Float) {
     private fun restartWait(event: MotionEvent) {
         anchorX = event.x
         anchorY = event.y
-        handler.removeCallbacks(showSoon)
+        cancelWait()
         if (enabled && state?.held != true) handler.postDelayed(showSoon, HOLD_MS)
+    }
+
+    private fun cancelWait() {
+        handler.removeCallbacks(showSoon)
+        handler.removeCallbacks(showNow)
     }
 
     private fun offer() {
@@ -154,7 +166,7 @@ class HoldPill(private val input: InputController, private val density: Float) {
 
     /** Let go of everything (the menu opened, the connection dropped). */
     fun reset() {
-        handler.removeCallbacks(showSoon)
+        cancelWait()
         handler.removeCallbacks(hideSoon)
         handler.removeCallbacks(dropSoon)
         if (input.leftHeld) input.releaseLeft()
@@ -165,7 +177,8 @@ class HoldPill(private val input: InputController, private val density: Float) {
     private companion object {
         const val HOLD_MS = 600L
         const val HIDE_MS = 3000L
-        const val DROP_MS = 2500L
+        const val DRAG_EXTRA_MS = 400L
+        const val DROP_MS = 2000L
         const val STILL_SLOP_DP = 12f
     }
 }

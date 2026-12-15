@@ -467,6 +467,16 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     }
 }
 
+/** Puts clicks and button changes in the debug log, to help track down touch problems. */
+private fun logButtons(actions: List<io.github.tinytom21.jetpad.input.GestureAction>) {
+    for (a in actions) when (a) {
+        is io.github.tinytom21.jetpad.input.GestureAction.Click,
+        is io.github.tinytom21.jetpad.input.GestureAction.ButtonDown,
+        is io.github.tinytom21.jetpad.input.GestureAction.ButtonUp -> AppLog.d("Touch", a.toString())
+        else -> Unit
+    }
+}
+
 /** Turns Android touch events into [TouchPoint]s for the gesture interpreter. */
 private class TouchForwarder(
     private val input: InputController,
@@ -483,7 +493,9 @@ private class TouchForwarder(
         }
         holdPill.beforeTouch(event)
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            input.handle(input.interpreter.cancel())
+            val actions = input.interpreter.cancel()
+            logButtons(actions)
+            input.handle(actions)
             magnifier.onTouch(event)
             holdPill.afterTouch(event)
             return true
@@ -496,7 +508,9 @@ private class TouchForwarder(
         val points = (0 until event.pointerCount)
             .filter { it != lifting }
             .map { TouchPoint(event.getPointerId(it), event.getX(it), event.getY(it)) }
-        input.handle(input.interpreter.onTouch(points, event.eventTime))
+        val actions = input.interpreter.onTouch(points, event.eventTime)
+        logButtons(actions)
+        input.handle(actions)
         magnifier.onTouch(event)
         holdPill.afterTouch(event)
         return true
