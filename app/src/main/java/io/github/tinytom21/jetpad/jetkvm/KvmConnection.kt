@@ -2,6 +2,7 @@ package io.github.tinytom21.jetpad.jetkvm
 
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import io.github.tinytom21.jetpad.AppLog
 import io.github.tinytom21.jetpad.jetkvm.SignalingProtocol.Incoming
 import okhttp3.OkHttpClient
@@ -71,6 +72,33 @@ class KvmConnection(
     private var finished = false
     private var authRequired = false
     private var connected = false
+
+    // Heartbeat: once connected, a cheap RPC every second. If nothing at all comes back on the
+    // rpc channel for STALL_MS, the link has frozen (seen on the JetKVM's Wi-Fi), so start over
+    // rather than wait for WebRTC to notice, which takes 10 s or more.
+    @Volatile private var lastHeardMs = 0L
+    private var lastBeatMs = 0L
+    private val heartbeatIds = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            if (finished) return
+            val now = SystemClock.elapsedRealtime()
+            // If this thread was held up (phone asleep), answers may still be queued: don't judge.
+            if (now - lastBeatMs > BEAT_MS * 2) lastHeardMs = now
+            lastBeatMs = now
+            val silent = now - lastHeardMs
+            if (silent > STALL_MS) {
+                AppLog.w(TAG, "Nothing from the JetKVM for $silent ms; reconnecting")
+                finish("The link to the JetKVM froze", retry = true)
+                return
+            }
+            if (heartbeatIds.size > 100) heartbeatIds.clear()
+            val id = nextRpcId.getAndIncrement()
+            heartbeatIds += id
+            if (!sendRpc("getDeviceID", JSONObject(), id)) heartbeatIds -= id
+            handler.postDelayed(this, BEAT_MS)
+        }
+    }
 
     fun start() = handler.post { openSignaling() }
 
@@ -338,6 +366,9 @@ class KvmConnection(
                     PeerConnection.PeerConnectionState.CONNECTED -> {
                         if (!connected) {
                             connected = true
+                            lastHeardMs = SystemClock.elapsedRealtime()
+                            lastBeatMs = lastHeardMs
+                            handler.postDelayed(heartbeat, BEAT_MS)
                             listener.onConnected()
                         }
                     }
@@ -377,6 +408,7 @@ class KvmConnection(
         }
 
         override fun onMessage(buffer: DataChannel.Buffer) {
+            lastHeardMs = SystemClock.elapsedRealtime()
             val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
             val text = String(bytes, Charsets.UTF_8)
             handler.post {
@@ -388,6 +420,10 @@ class KvmConnection(
                 }
                 if (message.has("id")) {
                     val id = message.optInt("id", -1)
+                    if (heartbeatIds.remove(id)) {
+                        pendingMethods.remove(id)
+                        return@post
+                    }
                     rpcCallbacks.remove(id)?.invoke(message)
                     val method = pendingMethods.remove(id)
                     if (message.has("error")) {
@@ -473,6 +509,8 @@ class KvmConnection(
         private const val ICE_GATHER_WAIT_MS = 1500L
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val DISCONNECT_GRACE_MS = 4_000L
+        private const val BEAT_MS = 1_000L
+        private const val STALL_MS = 3_500L
 
         private val QUIET_METHODS = setOf("absMouseReport", "wheelReport", "keyboardReport", "keypressReport")
 
