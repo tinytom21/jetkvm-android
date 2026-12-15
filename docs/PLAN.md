@@ -121,7 +121,7 @@ Each milestone ends with an APK you install and test on the real JetKVM.
 | 4 | **Precision and modes** | Magnifier, direct-touch mode, sensitivity settings |
 | 5 | **Boot panel** | Restart and boot-menu keys, recorded Boot Windows/Linux sequences |
 | 6 | **OS Services** | Paste through the PC's clipboard, copy from the PC, Restart PC button (types the restart command; OS Services has no restart call) |
-| 7 | **JetKVM settings** | Video quality and codec, EDID/resolution, keyboard layout, macros, jiggler, virtual media (ISO from URL or storage), Wake-on-LAN, device info, updates, reboot |
+| 7 | **JetKVM settings** | Cursor speed, keyboard layout, macros, jiggler, virtual media (OS Services installer, ISO from URL or storage), Wake-on-LAN, version, updates, reboot. Video quality is on the Video page; codec and EDID left to the web UI |
 | 8 | **Power (ATX)** | Power, reset and LED status once the hardware is wired up |
 
 Milestones 1–3 are the "already better than the browser" point.

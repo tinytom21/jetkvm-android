@@ -16,6 +16,7 @@ import io.github.tinytom21.jetpad.input.KeyboardOutput
 import io.github.tinytom21.jetpad.input.UkLayout
 import io.github.tinytom21.jetpad.input.MouseOutput
 import io.github.tinytom21.jetpad.input.RestartCommand
+import io.github.tinytom21.jetpad.jetkvm.DeviceSettings
 import io.github.tinytom21.jetpad.jetkvm.KvmConnection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -120,7 +121,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         initialViewport = store.viewport,
         onViewportSettled = { store.viewport = it },
         onPointerUsed = { keyboard.consumeOnce() },
-    ).apply { directTouch = store.directTouch }
+    ).apply {
+        directTouch = store.directTouch
+        setCursorSpeed(store.cursorSpeed, store.cursorAcceleration)
+    }
 
     /** Short messages for the user ("Can't type …"). */
     private val _hints = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -357,9 +361,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** One JSON-RPC call; null if there's no answer in time (or no connection). */
-    private suspend fun rpc(method: String, params: JSONObject = JSONObject()): JSONObject? {
+    private suspend fun rpc(
+        method: String,
+        params: JSONObject = JSONObject(),
+        timeoutMs: Long = GUEST_RPC_TIMEOUT_MS,
+    ): JSONObject? {
         val c = connection ?: return null
-        return withTimeoutOrNull(GUEST_RPC_TIMEOUT_MS) {
+        return withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 c.callRpc(method, params) { answer -> if (cont.isActive) cont.resume(answer) }
             }
@@ -444,7 +452,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     attempt = 0
                     _status.value = ConnectionStatus.Connected
                     keyboard.resync()
-                    useUkLayout(c)
+                    useChosenLayout(c)
                     refreshVideo()
                 }
             }
@@ -468,15 +476,37 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
      * The JetKVM types text with its own keyboard layout setting; make sure it's UK, to match
      * the PCs.
      */
-    private fun useUkLayout(c: KvmConnection) {
+    /** JetKVM settings (Menu → Settings). */
+    val settings = DeviceSettings(
+        scope = viewModelScope,
+        rpc = { method, params, timeout -> rpc(method, params, timeout) },
+        hint = ::hint,
+        onLayoutChanged = { store.keyboardLayout = it },
+    )
+
+    private val _cursorSpeed = MutableStateFlow(store.cursorSpeed to store.cursorAcceleration)
+
+    /** Trackpad speed and acceleration. */
+    val cursorSpeed: StateFlow<Pair<Float, Float>> = _cursorSpeed.asStateFlow()
+
+    fun setCursorSpeed(speed: Float, acceleration: Float) {
+        _cursorSpeed.value = speed to acceleration
+        store.cursorSpeed = speed
+        store.cursorAcceleration = acceleration
+        input.setCursorSpeed(speed, acceleration)
+    }
+
+    /** Sets the JetKVM's keyboard layout to the one chosen (UK unless changed in Settings). */
+    private fun useChosenLayout(c: KvmConnection) {
+        val layout = store.keyboardLayout
         c.callRpc("getKeyboardLayout") { answer ->
             val current = answer.optString("result")
             AppLog.i(TAG, "JetKVM keyboard layout: ${if (answer.has("error")) answer.opt("error") else current}")
-            if (answer.has("error") || current == UK_LAYOUT) return@callRpc
-            AppLog.i(TAG, "JetKVM keyboard layout is '$current'; switching to $UK_LAYOUT")
-            c.callRpc("setKeyboardLayout", JSONObject().put("layout", UK_LAYOUT)) { set ->
+            if (answer.has("error") || current == layout) return@callRpc
+            AppLog.i(TAG, "JetKVM keyboard layout is '$current'; switching to $layout")
+            c.callRpc("setKeyboardLayout", JSONObject().put("layout", layout)) { set ->
                 if (set.has("error")) AppLog.w(TAG, "Couldn't set keyboard layout: ${set.opt("error")}")
-                else AppLog.i(TAG, "JetKVM keyboard layout set to $UK_LAYOUT")
+                else AppLog.i(TAG, "JetKVM keyboard layout set to $layout")
             }
         }
     }
@@ -507,7 +537,6 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TAG = "SessionViewModel"
         private const val MAX_PASTE = 20_000
-        private const val UK_LAYOUT = "en-UK"
         private const val PASTE_CHAR_MS = 15L
 
         /** The JetKVM answers a clipboard request within about 9 s (as its web UI allows). */

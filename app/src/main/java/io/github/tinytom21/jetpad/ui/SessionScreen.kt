@@ -161,6 +161,9 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     var restartAsk by remember { mutableStateOf(false) }
     var videoOpen by remember { mutableStateOf(false) }
     val videoInfo by viewModel.video.collectAsStateWithLifecycle()
+    var settingsOpen by remember { mutableStateOf(false) }
+    val settingsInfo by viewModel.settings.state.collectAsStateWithLifecycle()
+    val cursorSpeed by viewModel.cursorSpeed.collectAsStateWithLifecycle()
     val bootDowns by viewModel.bootDowns.collectAsStateWithLifecycle()
     val toggleKeyboard = {
         if (imeVisible) captureView.hideKeyboard() else captureView.showKeyboard()
@@ -174,6 +177,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     }
     BackHandler(enabled = bootOpen && !menuOpen) { bootOpen = false }
     BackHandler(enabled = videoOpen) { videoOpen = false }
+    BackHandler(enabled = settingsOpen) { settingsOpen = false }
     BackHandler(enabled = menuOpen) { menuOpen = false }
     LaunchedEffect(Unit) {
         viewModel.hints.collect { hint = Hint(it) }
@@ -243,6 +247,15 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 onDismiss = { restartAsk = false },
             )
         }
+        if (settingsOpen) {
+            SettingsPanel(
+                info = settingsInfo,
+                settings = viewModel.settings,
+                cursorSpeed = cursorSpeed,
+                onCursorSpeed = viewModel::setCursorSpeed,
+                onClose = { settingsOpen = false },
+            )
+        }
         if (videoOpen) {
             VideoPanel(
                 info = videoInfo,
@@ -269,6 +282,12 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                     MenuItem("Video") {
                         viewModel.refreshVideo()
                         videoOpen = true
+                        close()
+                    },
+                    MenuItem("Settings") {
+                        viewModel.settings.refresh()
+                        if (imeVisible) captureView.hideKeyboard()
+                        settingsOpen = true
                         close()
                     },
                     MenuItem("Magnifier", on = magnifierOn) { viewModel.setMagnifier(!magnifierOn) },

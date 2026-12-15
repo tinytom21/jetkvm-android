@@ -14,10 +14,11 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 1 – Connect and show the remote screen | ✅ |
 | 2 – Trackpad gestures | ✅ |
 | 3 – Keyboard, key strip, volume-button menu | ✅ |
-| 4 – Magnifier, direct touch (cursor speed setting still to come) | ✅ |
+| 4 – Magnifier, direct touch, cursor speed | ✅ |
 | 5 – Boot panel | ✅ |
-| 6 – OS Services: clipboard both ways, restart PC | ✅ needs real-device testing |
-| 7 – JetKVM settings | next |
+| 6 – OS Services: clipboard both ways, restart PC | ✅ (restart needs testing) |
+| 7 – Settings: cursor speed, layout, macros, jiggler, virtual media, Wake-on-LAN, updates | ✅ needs real-device testing |
+| 8 – Power control (ATX) | once the hardware is wired |
 
 ## Controls
 
@@ -67,6 +68,18 @@ be unlocked at its desktop.
   Tapping Win twice opens the Start menu.
 - The menu can hide the key strip, turn on direct touch, zoom to fit, paste the phone's
   clipboard, copy from the PC, send Ctrl+Alt+Del, and release any stuck keys.
+
+### Settings
+
+Menu → **Settings**:
+- **Cursor:** trackpad speed and flick boost.
+- **Keyboard:** the JetKVM's keyboard layout (UK to start with; the app sets the chosen one
+  each time it connects) and buttons that run the macros made in the JetKVM web UI.
+- **Mouse jiggler** on or off.
+- **Virtual media:** mount the OS Services installer, an ISO from a web address, or an
+  image stored on the JetKVM, as a USB CD-ROM or disk on the PC; eject.
+- **Wake-on-LAN:** wake PCs on the JetKVM's network; add or remove them.
+- **JetKVM:** version, check for and install updates, automatic updates, restart the JetKVM.
 
 ### Clipboard (OS Services)
 

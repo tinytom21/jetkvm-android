@@ -44,4 +44,19 @@ class DeviceStore(context: Context) {
     var bootWindowsDowns: Int
         get() = prefs.getInt("bootWindowsDowns", 2)
         set(value) = prefs.edit { putInt("bootWindowsDowns", value) }
+
+    /** Trackpad speed (1 = finger and cursor move the same distance at medium speed). */
+    var cursorSpeed: Float
+        get() = prefs.getFloat("cursorSpeed", 0.6f)
+        set(value) = prefs.edit { putFloat("cursorSpeed", value) }
+
+    /** How much faster flicks move the cursor (0 = none). */
+    var cursorAcceleration: Float
+        get() = prefs.getFloat("cursorAcceleration", 0.8f)
+        set(value) = prefs.edit { putFloat("cursorAcceleration", value) }
+
+    /** The JetKVM keyboard layout the app sets on connect. */
+    var keyboardLayout: String
+        get() = prefs.getString("keyboardLayout", null) ?: "en-UK"
+        set(value) = prefs.edit { putString("keyboardLayout", value) }
 }

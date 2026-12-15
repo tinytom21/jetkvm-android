@@ -114,6 +114,12 @@ class InputController(
     fun cursorInView(): Pair<Float, Float>? =
         if (ready) ViewportMath.remoteToView(rect(), trackpad.x, trackpad.y) else null
 
+    /** Trackpad speed and flick acceleration (see [Trackpad]). */
+    fun setCursorSpeed(speed: Float, acceleration: Float) {
+        trackpad.speed = speed
+        trackpad.acceleration = acceleration
+    }
+
     /** Fit the whole remote screen again. */
     fun resetZoom() {
         _viewport.value = Viewport()
