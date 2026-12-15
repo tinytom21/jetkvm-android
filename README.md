@@ -6,23 +6,40 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 
 > Unofficial. Not affiliated with or endorsed by JetKVM.
 
-**Status:** early development. See [docs/PLAN.md](docs/PLAN.md) for the goal and the milestones.
+**Status:** works day to day for its author; still young, so expect rough edges.
+Feedback and bug reports are welcome in [Issues](https://github.com/tinytom21/jetkvm-android/issues)
+(Menu → **Save debug log** writes a log file to the phone's Downloads folder to attach).
+See [docs/PLAN.md](docs/PLAN.md) for the goal and the milestones.
 
-| Milestone | State |
+## What's been tested
+
+Tested by the author on a **Samsung Galaxy S23** (Android 17) with a **JetKVM** (firmware
+0.5.25) reached over **Tailscale**, attached to a **Windows** PC and a **Linux Mint** PC,
+with a UK keyboard layout. Other phones, JetKVM versions and setups should work but
+haven't been tried; reports either way are useful.
+
+| Feature | Tested? |
 |---|---|
-| 0 – Project, automatic builds, Obtainium releases | ✅ |
-| 1 – Connect and show the remote screen | ✅ |
-| 2 – Trackpad gestures | ✅ |
-| 3 – Keyboard, key strip, volume-button menu | ✅ |
-| 4 – Magnifier, direct touch, cursor speed | ✅ |
-| 5 – Boot panel | ✅ |
-| 6 – OS Services: clipboard both ways, restart PC | ✅ (restart needs testing) |
-| 7 – Settings: cursor speed, layout, macros, jiggler, virtual media, Wake-on-LAN, updates | ✅ |
-| 8 – Sound from the PC | ✅ |
-| 9 – Bluetooth keyboard and mouse | ✅ (mouse tested) |
-| 10 – Menu tidy-up: grouped sections, distinct buttons, pages with back | ✅ needs real-device testing |
-| – Password support, unlocked with the fingerprint | ✅ untested (no password set) |
-| 11 – Power control (ATX) | once the hardware is wired |
+| Connecting, the remote screen, reconnecting after leaving the app | ✅ Tested |
+| Trackpad: move, tap, two- and three-finger gestures, zoom and pan | ✅ Tested |
+| Tap-then-drag | ✅ Tested (Windows) |
+| Magnifier | ✅ Tested |
+| Phone keyboard, key strip, special keys | ✅ Tested |
+| Boot panel: picking Linux or Windows in GRUB | ✅ Tested |
+| Video quality and OS Services video resolution | ✅ Tested (resolution on Linux) |
+| Clipboard both ways (OS Services) | ✅ Tested |
+| Settings, mounting the OS Services installer | ✅ Tested |
+| Sound from the PC | ✅ Tested |
+| Bluetooth mouse | ✅ Tested |
+| Menu and settings pages with back | ✅ Tested |
+| Hold pop-up (Hold left / Right click) | ⚠️ Lightly tested |
+| Other Settings: macros, jiggler, Wake-on-LAN, ISO from a web address, updates, restarting the JetKVM | ⚠️ Shown and wired up, not all tried |
+| Direct touch mode | ⚠️ Not tried recently |
+| Restart PC (from the boot panel) | ❌ Not tested |
+| Bluetooth keyboard | ❌ Not tested (no keyboard to hand) |
+| JetKVM with a password, fingerprint unlock | ❌ Not tested (author's JetKVM has no password) |
+| Power control (ATX) | Not built yet |
+| Other phones, tablets, older Android (needs Android 9 or newer) | ❌ Not tested on real devices (runs in the Android 14 emulator) |
 
 ## Controls
 
@@ -36,7 +53,7 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 3 fingers drag | Scroll at the cursor |
 | 3-finger tap | Middle click |
 | Rest one finger still | Magnifier around the cursor (follows it until you lift) |
-| Rest one finger still, then tap **Hold left** | Keeps the left button down: lift and stroke again as often as you like to drag something a long way; tap the picture to let go. Rest still mid double-tap drag and lift to get the same choice. The pop-up also has **Right click**. |
+| Rest one finger still, then tap **Hold left** | Keeps the left button down: lift and stroke again as often as you like to drag something a long way; tap the picture to let go. Rest still for a second mid-drag and lift to get the same choice. The pop-up also has **Right click**. |
 | Back twice | Disconnect |
 
 When zoomed in, the view follows the cursor as it nears the edge of the phone's screen.
@@ -77,7 +94,7 @@ be unlocked at its desktop.
 ### Settings
 
 Menu → **Settings**:
-- **Cursor:** trackpad speed and flick boost.
+- **Cursor:** trackpad speed, flick boost, what a double tap does (drag or double click), and Bluetooth mouse speed.
 - **Keyboard:** the JetKVM's keyboard layout (UK to start with; the app sets the chosen one
   each time it connects) and buttons that run the macros made in the JetKVM web UI.
 - **Mouse jiggler** on or off.
@@ -137,7 +154,8 @@ You need to be able to reach the JetKVM from the phone, for example over
 [Tailscale](https://tailscale.com). The app talks to the JetKVM directly; it doesn't need a
 Tailscale API key or any account.
 
-Currently supports JetKVMs **without a password** (JetKVM's "no password" mode).
+Works with JetKVMs with or without a password (see [Password](#password)). Builds are for
+64-bit ARM phones (nearly every phone from the last several years).
 
 ## Build it yourself
 
