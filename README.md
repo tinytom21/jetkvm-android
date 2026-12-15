@@ -19,8 +19,8 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 6 – OS Services: clipboard both ways, restart PC | ✅ (restart needs testing) |
 | 7 – Settings: cursor speed, layout, macros, jiggler, virtual media, Wake-on-LAN, updates | ✅ |
 | 8 – Sound from the PC | ✅ |
-| 9 – Bluetooth keyboard and mouse | ✅ needs real-device testing |
-| 10 – Menu tidy-up: grouped sections, distinct buttons | next |
+| 9 – Bluetooth keyboard and mouse | ✅ (mouse tested) |
+| 10 – Menu tidy-up: grouped sections, distinct buttons | ✅ needs real-device testing |
 | 11 – Power control (ATX) | once the hardware is wired |
 
 ## Controls
@@ -41,7 +41,7 @@ When zoomed in, the view follows the cursor as it nears the edge of the phone's 
 
 | Button | Does |
 |---|---|
-| Volume up | Open or close the menu |
+| Volume up | Open or close the menu (quick actions, PC, switches, pages) |
 | Volume down | Show or hide the phone keyboard |
 
 ### Boot menu (pick Linux or Windows)

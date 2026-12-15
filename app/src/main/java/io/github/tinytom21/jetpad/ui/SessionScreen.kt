@@ -22,6 +22,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardHide
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SpaceBar
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -281,6 +298,8 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 onRestart = { os ->
                     restartAsk = false
                     viewModel.restartPc(os)
+                    // Ready to pick a system when the boot menu appears.
+                    bootOpen = true
                 },
                 onDismiss = { restartAsk = false },
             )
@@ -312,60 +331,89 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
             val close = { menuOpen = false }
             SessionMenu(
                 title = "JetKVM" + (deviceVersion?.let { " $it" } ?: ""),
-                items = listOf(
-                    MenuItem(if (imeVisible) "Hide keyboard" else "Keyboard") {
-                        close()
-                        toggleKeyboard()
-                    },
-                    MenuItem("Boot menu") {
-                        bootOpen = true
-                        if (imeVisible) captureView.hideKeyboard()
-                        close()
-                    },
-                    MenuItem("Sound", on = sound.on == true) { viewModel.setSound(sound.on != true) },
-                    MenuItem("Video & sound") {
-                        viewModel.refreshVideo()
-                        viewModel.refreshSound()
-                        videoOpen = true
-                        close()
-                    },
-                    MenuItem("Settings") {
-                        viewModel.settings.refresh()
-                        if (imeVisible) captureView.hideKeyboard()
-                        settingsOpen = true
-                        close()
-                    },
-                    MenuItem("Magnifier", on = magnifierOn) { viewModel.setMagnifier(!magnifierOn) },
-                    MenuItem("Key strip", on = stripVisible) { viewModel.setStripVisible(!stripVisible) },
-                    MenuItem("Direct touch", on = directTouch) { viewModel.setDirectTouch(!directTouch) },
-                    MenuItem("Zoom to fit") {
-                        input.resetZoom()
-                        close()
-                    },
-                    MenuItem("Paste from phone") {
-                        close()
-                        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
-                        viewModel.paste(text?.toString().orEmpty())
-                    },
-                    MenuItem("Copy from PC") {
-                        close()
-                        viewModel.copyFromPc()
-                    },
-                    MenuItem("Ctrl+Alt+Del") {
-                        viewModel.ctrlAltDel()
-                        close()
-                    },
-                    MenuItem("Release all keys") {
-                        viewModel.keyboard.releaseAll()
-                        input.releaseAll()
-                        close()
-                    },
-                    MenuItem("Share debug log") {
+                subtitle = when {
+                    status !is ConnectionStatus.Connected -> "Not connected"
+                    videoInfo.width > 0 -> "Connected · ${videoInfo.width} × ${videoInfo.height}"
+                    else -> "Connected"
+                },
+                content = MenuContent(
+                    quick = listOf(
+                        MenuItem(
+                            if (imeVisible) "Hide keyboard" else "Keyboard",
+                            if (imeVisible) Icons.Filled.KeyboardHide else Icons.Filled.Keyboard,
+                        ) {
+                            close()
+                            toggleKeyboard()
+                        },
+                        MenuItem("Zoom to fit", Icons.Filled.FitScreen) {
+                            input.resetZoom()
+                            close()
+                        },
+                        MenuItem("Paste from phone", Icons.Filled.ContentPaste) {
+                            close()
+                            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
+                            viewModel.paste(text?.toString().orEmpty())
+                        },
+                        MenuItem("Copy from PC", Icons.Filled.ContentCopy) {
+                            close()
+                            viewModel.copyFromPc()
+                        },
+                    ),
+                    pc = listOf(
+                        MenuItem("Boot menu", Icons.AutoMirrored.Filled.ListAlt) {
+                            bootOpen = true
+                            if (imeVisible) captureView.hideKeyboard()
+                            close()
+                        },
+                        MenuItem("Restart PC", Icons.Filled.RestartAlt) {
+                            close()
+                            restartAsk = true
+                        },
+                        MenuItem("Ctrl+Alt+Del", Icons.Filled.LockOpen) {
+                            viewModel.ctrlAltDel()
+                            close()
+                        },
+                        MenuItem("Release all keys", Icons.Filled.PanTool) {
+                            viewModel.keyboard.releaseAll()
+                            viewModel.physicalKeyboard.releaseAll()
+                            input.releaseAll()
+                            close()
+                        },
+                    ),
+                    switches = listOf(
+                        MenuItem(
+                            "Sound",
+                            if (sound.on == true) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            on = sound.on == true,
+                        ) { viewModel.setSound(sound.on != true) },
+                        MenuItem("Magnifier", Icons.Filled.ZoomIn, on = magnifierOn) { viewModel.setMagnifier(!magnifierOn) },
+                        MenuItem("Key strip", Icons.Filled.SpaceBar, on = stripVisible) {
+                            viewModel.setStripVisible(!stripVisible)
+                        },
+                        MenuItem("Direct touch", Icons.Filled.TouchApp, on = directTouch) {
+                            viewModel.setDirectTouch(!directTouch)
+                        },
+                    ),
+                    pages = listOf(
+                        MenuItem("Video & sound", Icons.Filled.Videocam) {
+                            viewModel.refreshVideo()
+                            viewModel.refreshSound()
+                            videoOpen = true
+                            close()
+                        },
+                        MenuItem("Settings", Icons.Filled.Settings) {
+                            viewModel.settings.refresh()
+                            if (imeVisible) captureView.hideKeyboard()
+                            settingsOpen = true
+                            close()
+                        },
+                    ),
+                    onShareLog = {
                         close()
                         AppLog.share(context)
                     },
-                    MenuItem("Disconnect") { exit() },
+                    onDisconnect = { exit() },
                 ),
                 onClose = close,
             )
