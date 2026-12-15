@@ -11,6 +11,21 @@ Feedback and bug reports are welcome in [Issues](https://github.com/tinytom21/je
 (Menu → **Save debug log** writes a log file to the phone's Downloads folder to attach).
 See [docs/PLAN.md](docs/PLAN.md) for the goal and the milestones.
 
+<p>
+  <img src="docs/screenshots/desktop.png" width="49%" alt="The remote desktop on the phone, with the key strip">
+  <img src="docs/screenshots/menu.png" width="49%" alt="The volume-up menu">
+</p>
+<p>
+  <img src="docs/screenshots/hold.png" width="49%" alt="The hold pop-up beside the thumb">
+  <img src="docs/screenshots/settings.png" width="49%" alt="Settings">
+</p>
+<p>
+  <img src="docs/screenshots/video.png" width="49%" alt="The Video and sound page">
+  <img src="docs/screenshots/connect.png" width="22%" alt="The connect screen">
+</p>
+
+<sub>Screenshots from the Android emulator, connected to a stand-in JetKVM showing a made-up desktop.</sub>
+
 ## What's been tested
 
 Tested by the author on a **Samsung Galaxy S23** (Android 17) with a **JetKVM** (firmware
