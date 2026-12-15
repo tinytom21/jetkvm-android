@@ -195,6 +195,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     val settingsInfo by viewModel.settings.state.collectAsStateWithLifecycle()
     val cursorSpeed by viewModel.cursorSpeed.collectAsStateWithLifecycle()
     val mouseSpeed by viewModel.mouseSpeed.collectAsStateWithLifecycle()
+    val doubleTapDrags by viewModel.doubleTapDrags.collectAsStateWithLifecycle()
     val bootDowns by viewModel.bootDowns.collectAsStateWithLifecycle()
     val passwordSaved by viewModel.passwordSaved.collectAsStateWithLifecycle()
     // Saving a just-typed password needs a fingerprint (its key only works after one).
@@ -305,7 +306,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                         onWake = viewModel::wakePc,
                         onRetry = { viewModel.connect() },
                         onChangeDevice = exit,
-                        onCopyLog = { AppLog.share(context) },
+                        onCopyLog = { AppLog.save(context) },
                     )
                 }
 
@@ -357,6 +358,8 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 onCursorSpeed = viewModel::setCursorSpeed,
                 mouseSpeed = mouseSpeed,
                 onMouseSpeed = viewModel::setMouseSpeed,
+                doubleTapDrags = doubleTapDrags,
+                onDoubleTapDrags = viewModel::setDoubleTapDrags,
                 passwordSaved = passwordSaved,
                 onForgetPassword = viewModel::forgetPassword,
                 onOpen = { openPage(MenuPage.Settings(it)) },
@@ -457,7 +460,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                     ),
                     onShareLog = {
                         close()
-                        AppLog.share(context)
+                        AppLog.save(context)
                     },
                     onDisconnect = { exit() },
                 ),
@@ -564,7 +567,7 @@ private fun StatusCard(
                             Button(onClick = onWake) { Text("Wake PC") }
                             OutlinedButton(onClick = onRetry) { Text("Reconnect") }
                         }
-                        TextButton(onClick = onCopyLog) { Text("Share debug log") }
+                        TextButton(onClick = onCopyLog) { Text("Save debug log") }
                     }
                 }
             }
@@ -573,7 +576,7 @@ private fun StatusCard(
                 Text(status.reason, color = Color.White)
                 Text("Trying again in ${status.seconds}s", color = Color.LightGray)
                 OutlinedButton(onClick = onChangeDevice) { Text("Change JetKVM") }
-                TextButton(onClick = onCopyLog) { Text("Share debug log") }
+                TextButton(onClick = onCopyLog) { Text("Save debug log") }
             }
             is ConnectionStatus.Failed -> {
                 Text(status.reason, color = Color.White)
@@ -581,7 +584,7 @@ private fun StatusCard(
                     Button(onClick = onRetry) { Text("Try again") }
                     OutlinedButton(onClick = onChangeDevice) { Text("Change JetKVM") }
                 }
-                TextButton(onClick = onCopyLog) { Text("Share debug log") }
+                TextButton(onClick = onCopyLog) { Text("Save debug log") }
             }
         }
     }

@@ -159,6 +159,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         onPointerUsed = { keyboard.consumeOnce() },
     ).apply {
         directTouch = store.directTouch
+        interpreter.doubleTapDrags = store.doubleTapDrags
+        interpreter.log = { AppLog.d("Touch", it) }
         setCursorSpeed(store.cursorSpeed, store.cursorAcceleration)
         mouseSpeed = store.mouseSpeed
     }
@@ -212,6 +214,15 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     fun setStripVisible(visible: Boolean) {
         _stripVisible.value = visible
         store.stripVisible = visible
+    }
+
+    private val _doubleTapDrags = MutableStateFlow(store.doubleTapDrags)
+    val doubleTapDrags: StateFlow<Boolean> = _doubleTapDrags.asStateFlow()
+
+    fun setDoubleTapDrags(on: Boolean) {
+        _doubleTapDrags.value = on
+        store.doubleTapDrags = on
+        input.interpreter.doubleTapDrags = on
     }
 
     fun setDirectTouch(on: Boolean) {

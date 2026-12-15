@@ -71,6 +71,15 @@ class GestureInterpreter(
 ) {
     var directTouch = false
 
+    /**
+     * True: double-tap and hold, then drag = click-drag. False: a double tap is just a double
+     * click and moving after it only moves the cursor (drag with the hold pop-up instead).
+     */
+    var doubleTapDrags = true
+
+    /** Gets a line per touch start and end, for the debug log. */
+    var log: ((String) -> Unit)? = null
+
     /** The left button is being kept down between gestures (see [holdLeft]). */
     var leftHeld = false
         private set
@@ -204,6 +213,11 @@ class GestureInterpreter(
         bounce = timeMs - lastGestureEndTime < bounceMs
         secondTapCandidate = !bounce && mode == Mode.ONE && timeMs - lastTapUpTime <= doubleTapWindowMs
         recent.clear()
+        log?.invoke(
+            "down fingers=${points.size} sinceLastTap=${timeMs - lastTapUpTime}ms" +
+                " sinceLastLift=${timeMs - lastGestureEndTime}ms bounce=$bounce secondTap=$secondTapCandidate" +
+                " held=$leftHeld",
+        )
         if (mode == Mode.ONE) recent.addLast(Triple(timeMs, points[0].x, points[0].y))
         if (mode == Mode.ONE && directTouch) {
             out += GestureAction.PointAt(points[0].x, points[0].y)
@@ -219,7 +233,7 @@ class GestureInterpreter(
         if (!moved && hypot(p.x - s.x, p.y - s.y) > touchSlop) {
             moved = true
             // Double-tap then drag (or any drag in direct-touch mode) holds the left button.
-            if ((secondTapCandidate || directTouch) && !leftHeld) {
+            if (((secondTapCandidate && doubleTapDrags) || directTouch) && !leftHeld) {
                 out += GestureAction.ButtonDown(MouseButton.LEFT)
                 dragging = true
             }
@@ -258,6 +272,10 @@ class GestureInterpreter(
 
     private fun endGesture(timeMs: Long, out: MutableList<GestureAction>) {
         val quick = timeMs - downTime <= tapTimeoutMs
+        log?.invoke(
+            "up after ${timeMs - downTime}ms fingers=$maxFingers moved=$moved dragging=$dragging" +
+                " keepHeld=$keepHeldOnLift held=$leftHeld",
+        )
         liftWobble(timeMs)?.let { out += it }
         when {
             dragging && keepHeldOnLift -> {

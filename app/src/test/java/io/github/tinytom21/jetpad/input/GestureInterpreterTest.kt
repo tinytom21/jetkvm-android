@@ -274,4 +274,20 @@ class GestureInterpreterTest {
         assertTrue(a.contains(ButtonUp(MouseButton.LEFT)))
         assertFalse(g.leftHeld)
     }
+
+    @Test
+    fun doubleClickModeNeverDragsOnDoubleTap() {
+        g.doubleTapDrags = false
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)),
+            60L to emptyList(),
+            200L to listOf(p(0, 100f, 100f)),
+            260L to listOf(p(0, 200f, 100f)),
+            400L to emptyList(),
+        )
+        assertFalse(a.any { it is ButtonDown || it is ButtonUp })
+        assertTrue(a.any { it is MoveCursor })
+        val taps = run(1000L to listOf(p(0, 100f, 100f)), 1060L to emptyList(), 1200L to listOf(p(0, 100f, 100f)), 1260L to emptyList())
+        assertEquals(2, taps.count { it is Click })
+    }
 }

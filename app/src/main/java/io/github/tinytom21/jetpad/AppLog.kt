@@ -2,9 +2,12 @@ package io.github.tinytom21.jetpad
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
@@ -18,7 +21,7 @@ import java.util.Locale
  * so problems can be reported without a computer or USB debugging. Also goes to logcat.
  */
 object AppLog {
-    private const val MAX_LINES = 400
+    private const val MAX_LINES = 3000
     private val lines = ArrayDeque<String>()
     private val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.UK)
 
@@ -43,6 +46,32 @@ object AppLog {
             "?"
         }
         return "Jetpad $version on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n\n" + text()
+    }
+
+    /**
+     * Saves the log as a text file in the phone's Downloads folder, so it can be attached
+     * anywhere later (Android 10+; older phones get the share menu instead).
+     */
+    fun save(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            share(context)
+            return
+        }
+        try {
+            val name = "jetpad-log-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.UK).format(Date()) + ".txt"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("no Downloads folder")
+            resolver.openOutputStream(uri)!!.use { it.write(report(context).toByteArray()) }
+            Toast.makeText(context, "Saved to Downloads: $name", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            w("AppLog", "Couldn't save the log", e)
+            share(context)
+        }
     }
 
     /**

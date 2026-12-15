@@ -28,6 +28,10 @@ class DeviceStore(context: Context) {
         get() = prefs.getBoolean("stripVisible", true)
         set(value) = prefs.edit { putBoolean("stripVisible", value) }
 
+    var doubleTapDrags: Boolean
+        get() = prefs.getBoolean("doubleTapDrags", true)
+        set(value) = prefs.edit { putBoolean("doubleTapDrags", value) }
+
     var directTouch: Boolean
         get() = prefs.getBoolean("directTouch", false)
         set(value) = prefs.edit { putBoolean("directTouch", value) }

@@ -78,6 +78,8 @@ fun SettingsPanel(
     onCursorSpeed: (speed: Float, acceleration: Float) -> Unit,
     mouseSpeed: Float,
     onMouseSpeed: (Float) -> Unit,
+    doubleTapDrags: Boolean,
+    onDoubleTapDrags: (Boolean) -> Unit,
     passwordSaved: Boolean,
     onForgetPassword: () -> Unit,
     onOpen: (SettingsSection) -> Unit,
@@ -100,6 +102,18 @@ fun SettingsPanel(
                     onCursorSpeed(speed, it)
                 }
                 Link("Reset to default") { onCursorSpeed(0.6f, 0.8f) }
+                Label("Double tap")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Choice("Drag", doubleTapDrags, Modifier.weight(1f)) { onDoubleTapDrags(true) }
+                    Choice("Double click", !doubleTapDrags, Modifier.weight(1f)) { onDoubleTapDrags(false) }
+                }
+                Note(
+                    if (doubleTapDrags) {
+                        "Double-tap and hold, then move: drags with the left button down."
+                    } else {
+                        "A double tap is a double click. To drag, rest your thumb still and tap Hold left."
+                    },
+                )
                 Label("Bluetooth mouse")
                 SliderRow("Speed", mouseSpeed, 0.3f..3f, "%.1f×".format(mouseSpeed), onMouseSpeed)
             }

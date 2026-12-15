@@ -79,7 +79,7 @@ fun SetupScreen(
             }
             if (crashReport != null) CrashCard(crashReport, onDismissCrash)
             val context = LocalContext.current
-            TextButton(onClick = { AppLog.share(context) }) { Text("Share debug log") }
+            TextButton(onClick = { AppLog.save(context) }) { Text("Save debug log") }
         }
     }
 }

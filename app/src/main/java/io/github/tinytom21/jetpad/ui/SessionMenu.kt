@@ -253,7 +253,7 @@ private fun PageRow(item: MenuItem) {
 private fun Footer(content: MenuContent) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            FooterButton("Share debug log", Color.LightGray, content.onShareLog)
+            FooterButton("Save debug log", Color.LightGray, content.onShareLog)
             Spacer(Modifier.weight(1f))
             FooterButton("Disconnect", Danger, content.onDisconnect)
         }

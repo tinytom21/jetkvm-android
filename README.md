@@ -30,7 +30,7 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 |---|---|
 | 1 finger drag | Move the cursor (like a laptop trackpad) |
 | Tap | Left click |
-| Double-tap and hold, then drag | Click and drag (select text, move windows) |
+| Double-tap and hold, then drag | Click and drag (select text, move windows). Settings → Cursor can make a double tap a plain double click instead. |
 | 2 fingers: pinch / drag | Zoom / move around the remote screen |
 | 2-finger tap | Right click |
 | 3 fingers drag | Scroll at the cursor |
