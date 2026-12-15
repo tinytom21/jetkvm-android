@@ -371,6 +371,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 onQuality = viewModel::setQuality,
                 onOsVideo = { viewModel.setOsServicesVideo(enabled = it) },
                 onOsResolution = { viewModel.setOsServicesVideo(resolution = it) },
+                onOsDisplayMode = { viewModel.setOsServicesVideo(displayMode = it) },
                 sound = sound,
                 onSound = viewModel::setSound,
                 onVolume = viewModel::setVolume,

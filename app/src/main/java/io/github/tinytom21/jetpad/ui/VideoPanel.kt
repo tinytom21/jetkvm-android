@@ -37,6 +37,7 @@ fun VideoPanel(
     onQuality: (Double) -> Unit,
     onOsVideo: (Boolean) -> Unit,
     onOsResolution: (String) -> Unit,
+    onOsDisplayMode: (String) -> Unit,
     sound: SoundInfo,
     onSound: (Boolean) -> Unit,
     onVolume: (Float) -> Unit,
@@ -97,7 +98,7 @@ fun VideoPanel(
             } else {
                 Text(
                     "OS Services is connected" + (info.osServicesOs?.let { " ($it)" } ?: "") +
-                        ". With video on, the PC shows the JetKVM as an extra display at this size.",
+                        ". With video on, the PC sends its screen over USB at this size: either a copy of its main screen, or an extra screen of its own.",
                     color = Color.LightGray,
                     fontSize = 13.sp,
                 )
@@ -110,6 +111,17 @@ fun VideoPanel(
                     for (r in OS_RESOLUTIONS) {
                         Choice(r.replace("x", "×"), selected = info.osResolution == r, small = true,
                             modifier = Modifier.weight(1f)) { onOsResolution(r) }
+                    }
+                }
+                info.osDisplayMode?.let { mode ->
+                    Text("On the PC", color = Color.Gray, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Choice("Mirror main screen", selected = mode == "mirror", modifier = Modifier.weight(1f)) {
+                            onOsDisplayMode("mirror")
+                        }
+                        Choice("Extra screen", selected = mode == "extend", modifier = Modifier.weight(1f)) {
+                            onOsDisplayMode("extend")
+                        }
                     }
                 }
                 Label("Clipboard")

@@ -46,7 +46,7 @@ haven't been tried; reports either way are useful.
 | Settings, mounting the OS Services installer | ✅ Tested |
 | Sound from the PC | ✅ Tested |
 | Bluetooth mouse | ✅ Tested |
-| Menu and settings pages with back | ✅ Tested (known issue: Video & sound sometimes won't scroll on the author's phone) |
+| Menu and settings pages with back | ✅ Tested |
 | Hold pop-up (Hold left / Right click) | ✅ Tested |
 | Other Settings: macros, jiggler, Wake-on-LAN, ISO from a web address, updates, restarting the JetKVM | ⚠️ Shown and wired up, not all tried |
 | Direct touch mode | ✅ Tested |
@@ -145,6 +145,13 @@ Menu → **Sound** turns the PC's sound on or off; **Video & sound** also has a 
 (the volume buttons open the menu and keyboard instead). The JetKVM shows up on the PC as a
 USB sound card: choose "JetKVM" as the PC's sound output. It's phone-call quality (the
 JetKVM sends G.722) and plays as media, so through headphones if they're connected.
+
+### OS Services video
+
+With OS Services on the PC, Menu → **Video & sound** can switch the picture from the HDMI
+capture to OS Services video (sent over USB, up to 3840 × 2160), pick its size, and choose
+what the PC shows: **Mirror main screen** (the JetKVM sees the same desktop as your monitor)
+or **Extra screen** (the PC gets an extra monitor of its own, which is the JetKVM's default).
 
 ### Clipboard (OS Services)
 

@@ -61,6 +61,8 @@ data class VideoInfo(
     val osServicesOs: String? = null,
     val osVideoEnabled: Boolean? = null,
     val osResolution: String? = null,
+    /** OS Services display mode: "extend" (an extra screen) or "mirror"; null on older firmware. */
+    val osDisplayMode: String? = null,
     val osVideoError: String? = null,
     /** The JetKVM has a picture to send. */
     val ready: Boolean? = null,
@@ -275,7 +277,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         c.callRpc("getOsServicesSettings") { answer ->
             val r = answer.optJSONObject("result") ?: return@callRpc
             updateVideo {
-                it.copy(osVideoEnabled = r.optBoolean("video_enabled"), osResolution = r.optString("resolution"))
+                it.copy(
+                        osVideoEnabled = r.optBoolean("video_enabled"),
+                        osResolution = r.optString("resolution"),
+                        osDisplayMode = r.optString("display_mode").ifEmpty { null },
+                    )
             }
         }
     }
@@ -308,8 +314,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** OS Services video settings (only the fields given are changed). */
-    fun setOsServicesVideo(enabled: Boolean? = null, resolution: String? = null) {
+    fun setOsServicesVideo(enabled: Boolean? = null, resolution: String? = null, displayMode: String? = null) {
         val settings = JSONObject()
+        if (displayMode != null) settings.put("display_mode", displayMode)
         if (enabled != null) settings.put("video_enabled", enabled)
         if (resolution != null) settings.put("resolution", resolution)
         connection?.callRpc("setOsServicesSettings", JSONObject().put("settings", settings)) { answer ->
@@ -319,7 +326,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 AppLog.w(TAG, "setOsServicesSettings: ${answer.opt("error")}")
             } else {
                 updateVideo {
-                    it.copy(osVideoEnabled = r.optBoolean("video_enabled"), osResolution = r.optString("resolution"))
+                    it.copy(
+                        osVideoEnabled = r.optBoolean("video_enabled"),
+                        osResolution = r.optString("resolution"),
+                        osDisplayMode = r.optString("display_mode").ifEmpty { null },
+                    )
                 }
             }
         }
