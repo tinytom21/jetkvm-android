@@ -41,7 +41,7 @@ haven't been tried; reports either way are useful.
 | Magnifier | ✅ Tested |
 | Phone keyboard, key strip, special keys | ✅ Tested |
 | Boot panel: picking Linux or Windows in GRUB | ✅ Tested |
-| Video quality and OS Services video resolution | ✅ Tested (resolution on Linux) |
+| Video quality, OS Services video resolution and mirror / extra screen | ✅ Tested (resolution on Linux, mirror on Windows) |
 | Clipboard both ways (OS Services) | ✅ Tested |
 | Settings, mounting the OS Services installer | ✅ Tested |
 | Sound from the PC | ✅ Tested |
