@@ -122,14 +122,15 @@ Each milestone ends with an APK you install and test on the real JetKVM.
 | 5 | **Boot panel** | Restart and boot-menu keys, recorded Boot Windows/Linux sequences |
 | 6 | **OS Services** | Paste through the PC's clipboard, copy from the PC, Restart PC button (types the restart command; OS Services has no restart call) |
 | 7 | **JetKVM settings** | Cursor speed, keyboard layout, macros, jiggler, virtual media (OS Services installer, ISO from URL or storage), Wake-on-LAN, version, updates, reboot. Video quality is on the Video page; codec and EDID left to the web UI |
-| 8 | **Power (ATX)** | Power, reset and LED status once the hardware is wired up |
+| 8 | **Sound** | The PC's sound on the phone (the JetKVM is a USB sound card), on/off and volume. Maybe later: the phone's microphone to the PC |
+| 9 | **Bluetooth keyboard and mouse** | A keyboard and mouse paired with the phone drive the PC |
+| 10 | **Menu tidy-up** | Regroup the volume-up menu into clear sections with distinct-looking buttons, keeping them large |
+| 11 | **Power (ATX)** | Power, reset and LED status, once the ATX extension is wired up (moved last: can't be tested before then) |
 
 Milestones 1–3 are the "already better than the browser" point.
 
 ### Future (not now)
 
-- Bluetooth keyboard and mouse passthrough
-- Audio and microphone
 - Tablet layout tuning
 - Multiple JetKVMs
 - Password and fingerprint unlock, if a password is ever set

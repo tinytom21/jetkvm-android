@@ -10,6 +10,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import org.webrtc.AudioTrack
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -260,9 +261,14 @@ class KvmConnection(
         }
         peer = pc
 
-        // We only receive video (no audio yet), and talk JSON-RPC over the "rpc" channel.
+        // We receive video and the PC's sound (when the JetKVM's audio is on), and talk
+        // JSON-RPC over the "rpc" channel.
         pc.addTransceiver(
             MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
+        )
+        pc.addTransceiver(
+            MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
         )
         rpcChannel = pc.createDataChannel("rpc", DataChannel.Init()).also { it.registerObserver(rpcObserver(it)) }
@@ -330,7 +336,11 @@ class KvmConnection(
         }
 
         override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
-            (receiver.track() as? VideoTrack)?.addSink(videoSink)
+            when (val track = receiver.track()) {
+                is VideoTrack -> track.addSink(videoSink)
+                is AudioTrack -> AppLog.i(TAG, "Sound track from the JetKVM")
+                else -> Unit
+            }
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit

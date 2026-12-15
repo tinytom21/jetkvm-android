@@ -3,6 +3,8 @@ package io.github.tinytom21.jetpad.ui
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Build
 import io.github.tinytom21.jetpad.AppLog
 import androidx.lifecycle.AndroidViewModel
@@ -37,6 +39,8 @@ import org.webrtc.EglBase
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.VideoFrame
 import org.webrtc.VideoSink
+import org.webrtc.audio.JavaAudioDeviceModule
+import kotlin.math.roundToInt
 
 /** What the Video page shows; null fields aren't known (yet). */
 data class VideoInfo(
@@ -65,6 +69,9 @@ data class VideoInfo(
 }
 
 /** Position of each system in the boot menu, as presses of Down from the top. */
+/** The PC's sound: [on] = the JetKVM sends it, [usbAudio] = its USB sound card is on. */
+data class SoundInfo(val on: Boolean? = null, val usbAudio: Boolean? = null, val volume: Float = 0.5f)
+
 data class BootDowns(val linux: Int, val windows: Int)
 
 sealed interface ConnectionStatus {
@@ -80,9 +87,22 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     val store = DeviceStore(app)
     val eglBase: EglBase = EglBase.create()
 
+    /** Plays the PC's sound as media (speaker or headphones, media volume). */
+    private val audioModule by lazy {
+        JavaAudioDeviceModule.builder(app)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .createAudioDeviceModule()
+    }
+
     private val factory: PeerConnectionFactory by lazy {
         // WebRTC itself is initialised in JetpadApp.
         PeerConnectionFactory.builder()
+            .setAudioDeviceModule(audioModule)
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase.eglBaseContext))
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true))
             .createPeerConnectionFactory()
@@ -255,6 +275,51 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private val audio = app.getSystemService(AudioManager::class.java)
+
+    private val _sound = MutableStateFlow(SoundInfo())
+    val sound: StateFlow<SoundInfo> = _sound.asStateFlow()
+
+    /** Asks the JetKVM whether it sends the PC's sound, and reads the phone's media volume. */
+    fun refreshSound() {
+        viewModelScope.launch {
+            val config = rpc("getAudioConfig")?.optJSONObject("result")
+            val usb = rpc("getUsbDevices")?.optJSONObject("result")
+            _sound.value = _sound.value.copy(
+                on = config?.optBoolean("enabled"),
+                usbAudio = usb?.let { it.optBoolean("audio", true) },
+            )
+            readVolume()
+        }
+    }
+
+    /** Turns the PC's sound on or off on the JetKVM (a JetKVM setting, kept for next time). */
+    fun setSound(on: Boolean) {
+        viewModelScope.launch {
+            val answer = rpc("setAudioConfig", JSONObject().put("params", JSONObject().put("enabled", on)))
+            if (answer == null || answer.has("error")) {
+                hint("Couldn't change the sound" + (answer?.let(DeviceSettings::errorText)?.let { ": $it" } ?: ""))
+            }
+            val enabled = rpc("getAudioConfig")?.optJSONObject("result")?.optBoolean("enabled")
+            _sound.value = _sound.value.copy(on = enabled)
+            if (on && enabled == false) hint("The JetKVM's USB sound card is off: turn on Audio in its USB devices settings")
+        }
+    }
+
+    private fun readVolume() {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        _sound.value = _sound.value.copy(
+            volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1),
+        )
+    }
+
+    /** The phone's media volume, 0..1 (the volume buttons are the menu and keyboard here). */
+    fun setVolume(level: Float) {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).roundToInt().coerceIn(0, max), 0)
+        readVolume()
     }
 
     /** Tries to wake a sleeping PC: a USB wake-up signal, then a tap of Shift. */
@@ -454,6 +519,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     keyboard.resync()
                     useChosenLayout(c)
                     refreshVideo()
+                    refreshSound()
                 }
             }
 
@@ -532,6 +598,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         disconnect()
         eglBase.release()
+        audioModule.release()
     }
 
     companion object {

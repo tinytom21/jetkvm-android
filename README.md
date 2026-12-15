@@ -17,8 +17,11 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 4 – Magnifier, direct touch, cursor speed | ✅ |
 | 5 – Boot panel | ✅ |
 | 6 – OS Services: clipboard both ways, restart PC | ✅ (restart needs testing) |
-| 7 – Settings: cursor speed, layout, macros, jiggler, virtual media, Wake-on-LAN, updates | ✅ needs real-device testing |
-| 8 – Power control (ATX) | once the hardware is wired |
+| 7 – Settings: cursor speed, layout, macros, jiggler, virtual media, Wake-on-LAN, updates | ✅ |
+| 8 – Sound from the PC | ✅ needs real-device testing |
+| 9 – Bluetooth keyboard and mouse | next |
+| 10 – Menu tidy-up: grouped sections, distinct buttons | after 9 |
+| 11 – Power control (ATX) | once the hardware is wired |
 
 ## Controls
 
@@ -80,6 +83,13 @@ Menu → **Settings**:
   image stored on the JetKVM, as a USB CD-ROM or disk on the PC; eject.
 - **Wake-on-LAN:** wake PCs on the JetKVM's network; add or remove them.
 - **JetKVM:** version, check for and install updates, automatic updates, restart the JetKVM.
+
+### Sound
+
+Menu → **Sound** turns the PC's sound on or off; **Video & sound** also has a volume slider
+(the volume buttons open the menu and keyboard instead). The JetKVM shows up on the PC as a
+USB sound card: choose "JetKVM" as the PC's sound output. It's phone-call quality (the
+JetKVM sends G.722) and plays as media, so through headphones if they're connected.
 
 ### Clipboard (OS Services)
 

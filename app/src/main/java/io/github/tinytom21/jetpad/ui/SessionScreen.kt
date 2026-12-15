@@ -161,6 +161,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     var restartAsk by remember { mutableStateOf(false) }
     var videoOpen by remember { mutableStateOf(false) }
     val videoInfo by viewModel.video.collectAsStateWithLifecycle()
+    val sound by viewModel.sound.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
     val settingsInfo by viewModel.settings.state.collectAsStateWithLifecycle()
     val cursorSpeed by viewModel.cursorSpeed.collectAsStateWithLifecycle()
@@ -262,6 +263,9 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 onQuality = viewModel::setQuality,
                 onOsVideo = { viewModel.setOsServicesVideo(enabled = it) },
                 onOsResolution = { viewModel.setOsServicesVideo(resolution = it) },
+                sound = sound,
+                onSound = viewModel::setSound,
+                onVolume = viewModel::setVolume,
                 onClose = { videoOpen = false },
             )
         }
@@ -279,8 +283,10 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                         if (imeVisible) captureView.hideKeyboard()
                         close()
                     },
-                    MenuItem("Video") {
+                    MenuItem("Sound", on = sound.on == true) { viewModel.setSound(sound.on != true) },
+                    MenuItem("Video & sound") {
                         viewModel.refreshVideo()
+                        viewModel.refreshSound()
                         videoOpen = true
                         close()
                     },

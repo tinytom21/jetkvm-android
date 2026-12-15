@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -36,6 +37,9 @@ fun VideoPanel(
     onQuality: (Double) -> Unit,
     onOsVideo: (Boolean) -> Unit,
     onOsResolution: (String) -> Unit,
+    sound: SoundInfo,
+    onSound: (Boolean) -> Unit,
+    onVolume: (Float) -> Unit,
     onClose: () -> Unit,
 ) {
     Box(
@@ -58,7 +62,7 @@ fun VideoPanel(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Video", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                Text("Video & sound", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f))
                 Text("Close", color = Color(0xFF9DB7FF), fontSize = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClose).padding(8.dp))
@@ -85,6 +89,26 @@ fun VideoPanel(
                     Choice(label, selected = info.quality == factor, modifier = Modifier.weight(1f)) { onQuality(factor) }
                 }
             }
+
+            Label("Sound from the PC")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("On", selected = sound.on == true, modifier = Modifier.weight(1f)) { onSound(true) }
+                Choice("Off", selected = sound.on == false, modifier = Modifier.weight(1f)) { onSound(false) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Volume", color = Color.White, fontSize = 14.sp)
+                Slider(value = sound.volume, onValueChange = onVolume, modifier = Modifier.weight(1f).padding(start = 12.dp))
+            }
+            Text(
+                if (sound.usbAudio == false) {
+                    "The JetKVM's USB sound card is off. Turn on Audio in the JetKVM web UI (Settings → USB devices)."
+                } else {
+                    "The PC sees the JetKVM as a USB sound card: pick \"JetKVM\" as its sound output. " +
+                        "Phone-call quality, a little behind the picture."
+                },
+                color = Color.LightGray,
+                fontSize = 13.sp,
+            )
 
             Label("OS Services video")
             if (!info.osServicesConnected) {
