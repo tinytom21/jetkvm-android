@@ -112,6 +112,17 @@ fun VideoPanel(
                             modifier = Modifier.weight(1f)) { onOsResolution(r) }
                     }
                 }
+                Label("Clipboard")
+                Text(
+                    when {
+                        info.osApprovalPending -> "OS Services on the PC is waiting to be approved."
+                        info.guestClipboard?.write == true ->
+                            "Paste from phone goes through the PC's clipboard; Copy from PC copies what's selected there."
+                        else -> "The PC's clipboard isn't shared (check Clipboard in the JetKVM's OS Services settings)."
+                    },
+                    color = Color.LightGray,
+                    fontSize = 13.sp,
+                )
             }
         }
     }

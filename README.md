@@ -14,9 +14,10 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 1 – Connect and show the remote screen | ✅ |
 | 2 – Trackpad gestures | ✅ |
 | 3 – Keyboard, key strip, volume-button menu | ✅ |
-| 4 – Magnifier, direct touch (cursor speed setting still to come) | ✅ needs real-device testing |
-| 5 – Boot panel | ✅ needs real-device testing |
-| 6 – OS Services: clipboard both ways | next |
+| 4 – Magnifier, direct touch (cursor speed setting still to come) | ✅ |
+| 5 – Boot panel | ✅ |
+| 6 – OS Services: clipboard both ways, restart PC | ✅ needs real-device testing |
+| 7 – JetKVM settings | next |
 
 ## Controls
 
@@ -47,6 +48,11 @@ times as set (**Edit** changes it; Linux 0 and Windows 2 to start with), then En
 **Stop** halts the countdown; there are also ↑ ↓ Enter Esc, F2/F8/F10/F11/F12 and Del for
 BIOS menus.
 
+**Restart PC** (in the panel's top row) types the restart command on the PC: Win+R then
+`shutdown /r /t 0` on Windows, or Ctrl+Alt+T then `systemctl reboot` on Linux. It asks
+first, and which system to restart (the one OS Services reports comes first). The PC must
+be unlocked at its desktop.
+
 ### Keyboard
 
 - The phone keyboard types straight onto the PC as you press keys. Text is typed for a
@@ -60,7 +66,20 @@ BIOS menus.
   Shift-click, Ctrl-scroll to zoom); **double-tap** to lock it on; tap again to let go.
   Tapping Win twice opens the Start menu.
 - The menu can hide the key strip, turn on direct touch, zoom to fit, paste the phone's
-  clipboard (typed out), send Ctrl+Alt+Del, and release any stuck keys.
+  clipboard, copy from the PC, send Ctrl+Alt+Del, and release any stuck keys.
+
+### Clipboard (OS Services)
+
+With JetKVM OS Services running on the PC (and Clipboard on in its settings):
+- **Paste from phone** puts the phone's text on the PC's clipboard and presses paste
+  (Ctrl+V; Shift+Insert on Linux, which works in terminals too). Any characters work, up to
+  64 KB.
+- **Copy from PC** presses copy on the PC (Ctrl+C; Ctrl+Insert on Linux) and puts what was
+  selected on the phone's clipboard.
+
+Without OS Services, Paste from phone types the text out instead, and Copy from PC isn't
+available. Menu → Video shows whether the PC's clipboard is shared.
+
 
 ## Install
 

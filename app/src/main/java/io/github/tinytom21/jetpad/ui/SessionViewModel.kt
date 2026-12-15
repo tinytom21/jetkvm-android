@@ -1,16 +1,21 @@
 package io.github.tinytom21.jetpad.ui
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
 import io.github.tinytom21.jetpad.AppLog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.tinytom21.jetpad.data.DeviceStore
+import io.github.tinytom21.jetpad.input.GuestClipboard
 import io.github.tinytom21.jetpad.input.HidKeys
 import io.github.tinytom21.jetpad.input.InputController
 import io.github.tinytom21.jetpad.input.KeyTransport
 import io.github.tinytom21.jetpad.input.KeyboardOutput
 import io.github.tinytom21.jetpad.input.UkLayout
 import io.github.tinytom21.jetpad.input.MouseOutput
+import io.github.tinytom21.jetpad.input.RestartCommand
 import io.github.tinytom21.jetpad.jetkvm.KvmConnection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,6 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import org.json.JSONObject
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -46,7 +54,14 @@ data class VideoInfo(
     val ready: Boolean? = null,
     /** Why not: "no_signal", "no_lock" or "out_of_range". */
     val error: String? = null,
-)
+    /** The PC's OS Services clipboard, when it has one. */
+    val guestClipboard: GuestClipboard? = null,
+    /** OS Services on the PC is waiting to be approved. */
+    val osApprovalPending: Boolean = false,
+) {
+    /** "windows" or "linux" when OS Services says which system the PC is running. */
+    val pcOs: String? get() = osServicesOs ?: guestClipboard?.os?.ifEmpty { null }
+}
 
 /** Position of each system in the boot menu, as presses of Down from the top. */
 data class BootDowns(val linux: Int, val windows: Int)
@@ -121,6 +136,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     var volumeKeys: ((up: Boolean) -> Unit)? = null
 
     private var pasteJob: Job? = null
+    private var clipboardJob: Job? = null
 
     /** Where the phone keyboard's typing goes. */
     val keySink = object : KeyboardCaptureView.Sink {
@@ -206,6 +222,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 osServicesConnected = os?.optBoolean("connected") == true,
                 osServicesOs = os?.optString("os")?.ifEmpty { null },
                 osVideoError = os?.optString("videoError")?.ifEmpty { null },
+                osApprovalPending = os?.optBoolean("approvalPending") == true,
+                guestClipboard = GuestClipboard.parse(state.optJSONObject("guestClipboard")),
             )
         }
     }
@@ -246,8 +264,110 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ctrlAltDel() = keyboard.tap(HidKeys.DELETE, HidKeys.MOD_CTRL or HidKeys.MOD_ALT)
 
-    /** Types [text] out on the PC at a steady pace (UK layout). */
+    /**
+     * Pastes [text] on the PC: through its own clipboard when OS Services offers it (fast, any
+     * characters), else by typing it out.
+     */
     fun paste(text: String) {
+        val guest = _video.value.guestClipboard
+        if (guest?.write != true || text.isEmpty()) return typeOut(text)
+        if (!GuestClipboard.fits(text)) {
+            hint("Too much text for the PC's clipboard (64 KB at most)")
+            return
+        }
+        clipboardJob?.cancel()
+        clipboardJob = viewModelScope.launch {
+            val answer = rpc("guestClipboardSet", JSONObject().put("text", text))
+            val status = answer?.optJSONObject("result")?.optString("status")
+            when {
+                answer == null -> hint("The PC's clipboard didn't answer")
+                status == "ok" -> {
+                    keyboard.releaseAll()
+                    val (key, mods) = guest.pasteShortcut
+                    keyboard.tap(key, mods)
+                }
+                status == "unsupported" || answer.has("error") -> {
+                    AppLog.w(TAG, "guestClipboardSet: ${answer.opt("error") ?: status}; typing instead")
+                    typeOut(text)
+                }
+                else -> hint(GuestClipboard.statusMessage(status.orEmpty()))
+            }
+        }
+    }
+
+    /** Copies what's selected on the PC to the phone's clipboard (needs OS Services). */
+    fun copyFromPc() {
+        val guest = _video.value.guestClipboard
+        if (guest?.read != true) {
+            hint("Copying from the PC needs OS Services running on the PC")
+            return
+        }
+        clipboardJob?.cancel()
+        clipboardJob = viewModelScope.launch {
+            keyboard.releaseAll()
+            val (key, mods) = guest.copyShortcut
+            keyboard.tap(key, mods)
+            // Give the PC time to take the copy before reading its clipboard.
+            delay(GUEST_COPY_SETTLE_MS)
+            val answer = rpc("guestClipboardGet")
+            val result = answer?.optJSONObject("result")
+            val status = result?.optString("status")
+            when {
+                answer == null -> hint("The PC's clipboard didn't answer")
+                result == null -> {
+                    AppLog.w(TAG, "guestClipboardGet: ${answer.opt("error")}")
+                    hint("Couldn't read the PC's clipboard")
+                }
+                status != "ok" -> hint(GuestClipboard.statusMessage(status.orEmpty()))
+                else -> {
+                    val text = result.optString("text")
+                    val app = getApplication<Application>()
+                    app.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("From the PC", text))
+                    when {
+                        result.optBoolean("truncated") -> hint("Copied, but the PC's text was cut short")
+                        // Android 13+ shows its own "Copied" message.
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> hint("Copied ${text.length} characters")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Restarts the PC by typing its restart command (Win+R on Windows, a terminal on Linux).
+     * Needs the PC unlocked at its desktop.
+     */
+    fun restartPc(os: String) {
+        clipboardJob?.cancel()
+        clipboardJob = viewModelScope.launch {
+            keyboard.releaseAll()
+            if (os == "windows") {
+                keyboard.tap(HidKeys.A + ('r' - 'a'), HidKeys.MOD_WIN)
+                delay(RESTART_OPEN_MS)
+                keyboard.type(RestartCommand.WINDOWS)
+            } else {
+                keyboard.tap(HidKeys.A + ('t' - 'a'), HidKeys.MOD_CTRL or HidKeys.MOD_ALT)
+                delay(RESTART_OPEN_MS * 2)
+                keyboard.type(RestartCommand.LINUX)
+            }
+            AppLog.i(TAG, "Typed the $os restart command")
+            hint("Restarting the PC…")
+        }
+    }
+
+    /** One JSON-RPC call; null if there's no answer in time (or no connection). */
+    private suspend fun rpc(method: String, params: JSONObject = JSONObject()): JSONObject? {
+        val c = connection ?: return null
+        return withTimeoutOrNull(GUEST_RPC_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                c.callRpc(method, params) { answer -> if (cont.isActive) cont.resume(answer) }
+            }
+        }
+    }
+
+    /** Types [text] out on the PC at a steady pace (UK layout). */
+    private fun typeOut(text: String) {
         pasteJob?.cancel()
         val clean = UkLayout.normalize(text).take(MAX_PASTE)
         if (clean.isEmpty()) {
@@ -295,6 +415,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         wanted = false
         retryJob?.cancel()
         pasteJob?.cancel()
+        clipboardJob?.cancel()
         connection?.cancelTyping()
         // Don't leave a button or key held down on the PC.
         input.releaseAll()
@@ -388,6 +509,15 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         private const val MAX_PASTE = 20_000
         private const val UK_LAYOUT = "en-UK"
         private const val PASTE_CHAR_MS = 15L
+
+        /** The JetKVM answers a clipboard request within about 9 s (as its web UI allows). */
+        private const val GUEST_RPC_TIMEOUT_MS = 10_000L
+
+        /** Time for the PC to take a copy before its clipboard is read. */
+        private const val GUEST_COPY_SETTLE_MS = 250L
+
+        /** Time for Windows' Run box to open (Linux's terminal gets twice this). */
+        private const val RESTART_OPEN_MS = 900L
         fun backoffSeconds(attempt: Int): Int = when {
             attempt <= 1 -> 1
             attempt == 2 -> 2

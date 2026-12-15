@@ -158,6 +158,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     val deviceVersion by viewModel.deviceVersion.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
     var bootOpen by remember { mutableStateOf(false) }
+    var restartAsk by remember { mutableStateOf(false) }
     var videoOpen by remember { mutableStateOf(false) }
     val videoInfo by viewModel.video.collectAsStateWithLifecycle()
     val bootDowns by viewModel.bootDowns.collectAsStateWithLifecycle()
@@ -216,6 +217,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                     onBoot = viewModel::bootEntry,
                     onKey = { viewModel.keyboard.tap(it) },
                     onChangeDowns = viewModel::setBootDowns,
+                    onRestart = { restartAsk = true },
                     onClose = { bootOpen = false },
                 )
             } else if (live && (stripVisible || imeVisible)) {
@@ -231,6 +233,16 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         // Invisible: receives the phone keyboard's typing.
         AndroidView(factory = { captureView }, modifier = Modifier.size(1.dp))
 
+        if (restartAsk) {
+            RestartDialog(
+                detectedOs = videoInfo.pcOs,
+                onRestart = { os ->
+                    restartAsk = false
+                    viewModel.restartPc(os)
+                },
+                onDismiss = { restartAsk = false },
+            )
+        }
         if (videoOpen) {
             VideoPanel(
                 info = videoInfo,
@@ -271,6 +283,10 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
                         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
                         viewModel.paste(text?.toString().orEmpty())
+                    },
+                    MenuItem("Copy from PC") {
+                        close()
+                        viewModel.copyFromPc()
                     },
                     MenuItem("Ctrl+Alt+Del") {
                         viewModel.ctrlAltDel()

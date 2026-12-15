@@ -120,7 +120,7 @@ Each milestone ends with an APK you install and test on the real JetKVM.
 | 3 | **Keyboard** | Phone keyboard typing (UK layout), modifier strip, F-keys, combos, volume-button menu and keyboard |
 | 4 | **Precision and modes** | Magnifier, direct-touch mode, sensitivity settings |
 | 5 | **Boot panel** | Restart and boot-menu keys, recorded Boot Windows/Linux sequences |
-| 6 | **OS Services** | Two-way clipboard sync, paste, one-tap OS restart |
+| 6 | **OS Services** | Paste through the PC's clipboard, copy from the PC, Restart PC button (types the restart command; OS Services has no restart call) |
 | 7 | **JetKVM settings** | Video quality and codec, EDID/resolution, keyboard layout, macros, jiggler, virtual media (ISO from URL or storage), Wake-on-LAN, device info, updates, reboot |
 | 8 | **Power (ATX)** | Power, reset and LED status once the hardware is wired up |
 

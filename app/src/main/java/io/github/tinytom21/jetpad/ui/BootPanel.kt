@@ -16,7 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +52,7 @@ fun BootPanel(
     onBoot: (downs: Int) -> Unit,
     onKey: (code: Int) -> Unit,
     onChangeDowns: (BootDowns) -> Unit,
+    onRestart: () -> Unit,
     onClose: () -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
@@ -68,6 +73,7 @@ fun BootPanel(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
+            SmallButton("Restart PC", onClick = onRestart)
             SmallButton(if (editing) "Done" else "Edit") { editing = !editing }
             SmallButton("Close", onClick = onClose)
         }
@@ -173,5 +179,39 @@ private fun SmallButton(label: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
+/**
+ * Asks before restarting the PC, and which system it's running: the restart command is typed
+ * differently on Windows and Linux. The system OS Services reports comes first.
+ */
+@Composable
+fun RestartDialog(detectedOs: String?, onRestart: (os: String) -> Unit, onDismiss: () -> Unit) {
+    val systems = listOf("windows" to "Windows", "linux" to "Linux")
+        .sortedByDescending { it.first == detectedOs }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Restart the PC?") },
+        text = {
+            Text(
+                "This types the restart command on the PC (Windows: Win+R, Linux: a terminal), so " +
+                    "the PC needs to be unlocked at its desktop. Unsaved work is lost. The boot panel " +
+                    "stays open so you can pick a system when the boot menu appears.",
+            )
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                for ((os, label) in systems) {
+                    val text = "Restart $label" + if (os == detectedOs) " (running now)" else ""
+                    if (detectedOs == null || os == detectedOs) {
+                        Button(onClick = { onRestart(os) }) { Text(text) }
+                    } else {
+                        OutlinedButton(onClick = { onRestart(os) }) { Text(text) }
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     )
 }
