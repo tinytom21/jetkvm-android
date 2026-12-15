@@ -52,7 +52,7 @@ haven't been tried; reports either way are useful.
 | Direct touch mode | ✅ Tested |
 | Restart PC (from the boot panel) | ✅ Tested on Linux; not yet on Windows |
 | Bluetooth keyboard | ❌ Not tested (no keyboard to hand) |
-| JetKVM with a password, fingerprint unlock | ❌ Not tested (author's JetKVM has no password) |
+| JetKVM with a password, fingerprint unlock | ✅ Tested |
 | Power control (ATX) | Not built yet |
 | Other phones, tablets, older Android (needs Android 9 or newer) | ❌ Not tested on real devices (runs in the Android 14 emulator) |
 
