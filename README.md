@@ -46,7 +46,7 @@ haven't been tried; reports either way are useful.
 | Settings, mounting the OS Services installer | ✅ Tested |
 | Sound from the PC | ✅ Tested |
 | Bluetooth mouse | ✅ Tested |
-| Menu and settings pages with back | ✅ Tested |
+| Menu and settings pages with back | ✅ Tested (known issue: Video & sound sometimes won't scroll on the author's phone) |
 | Hold pop-up (Hold left / Right click) | ✅ Tested |
 | Other Settings: macros, jiggler, Wake-on-LAN, ISO from a web address, updates, restarting the JetKVM | ⚠️ Shown and wired up, not all tried |
 | Direct touch mode | ✅ Tested |
