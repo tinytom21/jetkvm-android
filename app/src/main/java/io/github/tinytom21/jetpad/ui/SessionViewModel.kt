@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Build
+import android.view.KeyEvent
 import io.github.tinytom21.jetpad.AppLog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import io.github.tinytom21.jetpad.input.KeyTransport
 import io.github.tinytom21.jetpad.input.KeyboardOutput
 import io.github.tinytom21.jetpad.input.UkLayout
 import io.github.tinytom21.jetpad.input.MouseOutput
+import io.github.tinytom21.jetpad.input.PhysicalKeyboard
 import io.github.tinytom21.jetpad.input.RestartCommand
 import io.github.tinytom21.jetpad.jetkvm.DeviceSettings
 import io.github.tinytom21.jetpad.jetkvm.KvmConnection
@@ -144,6 +146,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     ).apply {
         directTouch = store.directTouch
         setCursorSpeed(store.cursorSpeed, store.cursorAcceleration)
+        mouseSpeed = store.mouseSpeed
     }
 
     /** Short messages for the user ("Can't type …"). */
@@ -158,6 +161,26 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Set by the session screen: what the volume keys do while it is showing. */
     var volumeKeys: ((up: Boolean) -> Unit)? = null
+
+    /** Set by the session screen: where a real keyboard's keys go while it is showing. */
+    var physicalKeys: ((KeyEvent) -> Boolean)? = null
+
+    /** A Bluetooth (or USB) keyboard connected to the phone. */
+    val physicalKeyboard = PhysicalKeyboard(
+        send = { code, down -> connection?.sendKeypress(code, down) },
+        keepAlive = { connection?.sendKeepAlive() },
+    )
+    private var physicalKeyboardNoted = false
+
+    fun onPhysicalKey(event: KeyEvent): Boolean {
+        if (connection == null) return false
+        if (!physicalKeyboardNoted) {
+            physicalKeyboardNoted = true
+            hint("Keyboard connected: its keys go to the PC (set the PC to the keyboard's layout)")
+            AppLog.i(TAG, "Physical keyboard: ${event.device?.name}")
+        }
+        return physicalKeyboard.onKey(event)
+    }
 
     private var pasteJob: Job? = null
     private var clipboardJob: Job? = null
@@ -492,6 +515,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         connection?.cancelTyping()
         // Don't leave a button or key held down on the PC.
         input.releaseAll()
+        physicalKeyboard.releaseAll()
         keyboard.releaseAll()
         connection?.close()
         connection = null
@@ -554,6 +578,17 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Trackpad speed and acceleration. */
     val cursorSpeed: StateFlow<Pair<Float, Float>> = _cursorSpeed.asStateFlow()
+
+    private val _mouseSpeed = MutableStateFlow(store.mouseSpeed)
+
+    /** Bluetooth mouse speed. */
+    val mouseSpeed: StateFlow<Float> = _mouseSpeed.asStateFlow()
+
+    fun setMouseSpeed(speed: Float) {
+        _mouseSpeed.value = speed
+        store.mouseSpeed = speed
+        input.mouseSpeed = speed
+    }
 
     fun setCursorSpeed(speed: Float, acceleration: Float) {
         _cursorSpeed.value = speed to acceleration

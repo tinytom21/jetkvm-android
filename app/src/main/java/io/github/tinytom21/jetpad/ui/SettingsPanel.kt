@@ -54,6 +54,8 @@ fun SettingsPanel(
     settings: DeviceSettings,
     cursorSpeed: Pair<Float, Float>,
     onCursorSpeed: (speed: Float, acceleration: Float) -> Unit,
+    mouseSpeed: Float,
+    onMouseSpeed: (Float) -> Unit,
     onClose: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -91,6 +93,8 @@ fun SettingsPanel(
                 onCursorSpeed(speed, it)
             }
             Link("Reset to default") { onCursorSpeed(0.6f, 0.8f) }
+            Label("Bluetooth mouse")
+            SliderRow("Speed", mouseSpeed, 0.3f..3f, "%.1f×".format(mouseSpeed), onMouseSpeed)
 
             Section("Keyboard")
             KeyboardLayout(info) { settings.setLayout(it) }

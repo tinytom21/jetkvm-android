@@ -18,9 +18,9 @@ precise trackpad, and JetKVM's controls stay out of the way until you need them.
 | 5 – Boot panel | ✅ |
 | 6 – OS Services: clipboard both ways, restart PC | ✅ (restart needs testing) |
 | 7 – Settings: cursor speed, layout, macros, jiggler, virtual media, Wake-on-LAN, updates | ✅ |
-| 8 – Sound from the PC | ✅ needs real-device testing |
-| 9 – Bluetooth keyboard and mouse | next |
-| 10 – Menu tidy-up: grouped sections, distinct buttons | after 9 |
+| 8 – Sound from the PC | ✅ |
+| 9 – Bluetooth keyboard and mouse | ✅ needs real-device testing |
+| 10 – Menu tidy-up: grouped sections, distinct buttons | next |
 | 11 – Power control (ATX) | once the hardware is wired |
 
 ## Controls
@@ -83,6 +83,19 @@ Menu → **Settings**:
   image stored on the JetKVM, as a USB CD-ROM or disk on the PC; eject.
 - **Wake-on-LAN:** wake PCs on the JetKVM's network; add or remove them.
 - **JetKVM:** version, check for and install updates, automatic updates, restart the JetKVM.
+
+### Bluetooth mouse and keyboard
+
+Pair them with the phone as usual (Android's Bluetooth settings).
+
+- **Mouse:** move it over the picture and it drives the PC's cursor directly (the phone's
+  pointer disappears). Left, right and middle buttons and the wheel work; drag works too.
+  While the menu or a page is open the mouse works the app's buttons instead. Speed is in
+  Settings → Cursor.
+- **Keyboard:** every key goes to the PC as pressed, by position, including Ctrl, Alt, Win,
+  F-keys and held keys (the PC repeats them itself). Set the PC to the keyboard's layout.
+  The phone's volume up still opens the menu. A few shortcuts Android keeps for itself may
+  not get through.
 
 ### Sound
 

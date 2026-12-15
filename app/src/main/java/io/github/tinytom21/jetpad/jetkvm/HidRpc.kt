@@ -9,6 +9,7 @@ object HidRpc {
     const val KEYBOARD_REPORT: Byte = 0x02
     const val KEYPRESS_REPORT: Byte = 0x05
     const val CANCEL_MACRO: Byte = 0x08
+    const val KEEPALIVE: Byte = 0x09
     const val TYPE_TEXT: Byte = 0x0A
     const val KEYBOARD_LED: Byte = 0x32
     const val KEYS_DOWN: Byte = 0x33
@@ -32,6 +33,9 @@ object HidRpc {
     fun cancelMacro() = byteArrayOf(CANCEL_MACRO)
 
     /** Press or release one key (HID code; modifiers are 0xE0..0xE7). */
+    /** "Keys still held": without it the JetKVM lets go of a key after 100 ms. */
+    fun keepAlive() = byteArrayOf(KEEPALIVE)
+
     fun keypress(code: Int, down: Boolean) = byteArrayOf(KEYPRESS_REPORT, code.toByte(), if (down) 1 else 0)
 
     /** The whole keyboard state: modifier bits and held keys (HID codes). */

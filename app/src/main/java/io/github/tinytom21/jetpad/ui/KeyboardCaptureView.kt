@@ -42,6 +42,13 @@ class KeyboardCaptureView(context: Context) : View(context) {
         post { imm.showSoftInput(this, 0) }
     }
 
+    /** Takes a real mouse for the PC: the phone's pointer hides and moves come here. */
+    fun captureMouse() {
+        if (hasPointerCapture()) return
+        requestFocus()
+        requestPointerCapture()
+    }
+
     fun hideKeyboard() {
         imm.hideSoftInputFromWindow(windowToken, 0)
     }

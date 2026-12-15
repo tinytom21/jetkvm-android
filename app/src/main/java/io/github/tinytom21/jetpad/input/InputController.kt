@@ -114,6 +114,28 @@ class InputController(
     fun cursorInView(): Pair<Float, Float>? =
         if (ready) ViewportMath.remoteToView(rect(), trackpad.x, trackpad.y) else null
 
+    /** Remote-screen pixels per count from a real mouse. */
+    var mouseSpeed = 1f
+
+    /** A real mouse moved by ([dx], [dy]) counts. */
+    fun mouseMove(dx: Float, dy: Float) {
+        if (!ready || (dx == 0f && dy == 0f)) return
+        trackpad.moveTo(trackpad.x + dx * mouseSpeed / videoW, trackpad.y + dy * mouseSpeed / videoH)
+        cursorMoved(follow = true)
+    }
+
+    fun mouseButton(button: MouseButton, down: Boolean) {
+        if (down) {
+            mouse.press(button)
+        } else {
+            mouse.release(button)
+            onPointerUsed()
+        }
+    }
+
+    /** A real mouse's wheel, in notches (up and right positive; may be fractions). */
+    fun mouseWheel(vertical: Float, horizontal: Float) = mouse.wheelNotches(vertical, horizontal)
+
     /** Trackpad speed and flick acceleration (see [Trackpad]). */
     fun setCursorSpeed(speed: Float, acceleration: Float) {
         trackpad.speed = speed

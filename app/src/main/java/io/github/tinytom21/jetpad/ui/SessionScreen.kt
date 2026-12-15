@@ -29,9 +29,11 @@ import androidx.compose.material3.Text
 import android.annotation.SuppressLint
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.InputDevice
 import android.view.View
 import androidx.compose.ui.unit.IntSize
 import io.github.tinytom21.jetpad.input.InputController
+import io.github.tinytom21.jetpad.input.MouseButton
 import io.github.tinytom21.jetpad.input.TouchPoint
 import androidx.compose.material3.TextButton
 import io.github.tinytom21.jetpad.AppLog
@@ -121,6 +123,8 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
             }
         }
     }
+    // Set once the capture view exists (below): a real mouse showed up over the picture.
+    var mouseSeen by remember { mutableStateOf({}) }
     val magnifierOn by viewModel.magnifier.collectAsStateWithLifecycle()
     val magnifier = remember { CursorMagnifier(videoView, input) }
     LaunchedEffect(magnifierOn) {
@@ -128,7 +132,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
         if (!magnifierOn) magnifier.hide()
     }
     DisposableEffect(videoView) {
-        videoView.setOnTouchListener(TouchForwarder(input, magnifier))
+        videoView.setOnTouchListener(TouchForwarder(input, magnifier) { mouseSeen() })
         onDispose { magnifier.hide() }
     }
     val viewport by input.viewport.collectAsStateWithLifecycle()
@@ -165,6 +169,7 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
     var settingsOpen by remember { mutableStateOf(false) }
     val settingsInfo by viewModel.settings.state.collectAsStateWithLifecycle()
     val cursorSpeed by viewModel.cursorSpeed.collectAsStateWithLifecycle()
+    val mouseSpeed by viewModel.mouseSpeed.collectAsStateWithLifecycle()
     val bootDowns by viewModel.bootDowns.collectAsStateWithLifecycle()
     val toggleKeyboard = {
         if (imeVisible) captureView.hideKeyboard() else captureView.showKeyboard()
@@ -175,6 +180,38 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
             if (up) menuOpen = !menuOpen else latestToggleKeyboard()
         }
         onDispose { viewModel.volumeKeys = null }
+    }
+    // A real mouse drives the PC (captured, so the phone shows no pointer) except while a menu
+    // or page is open, when it works the app's buttons instead.
+    val mouseToPc = !(menuOpen || videoOpen || settingsOpen || restartAsk)
+    val latestMouseToPc by rememberUpdatedState(mouseToPc)
+    val mouseForwarder = remember { MouseForwarder(input) }
+    DisposableEffect(captureView) {
+        mouseSeen = { if (latestMouseToPc) captureView.captureMouse() }
+        captureView.setOnCapturedPointerListener { _, event -> mouseForwarder.onEvent(event) }
+        videoView.setOnGenericMotionListener { _, event ->
+            if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                mouseSeen()
+                true
+            } else {
+                false
+            }
+        }
+        onDispose {
+            captureView.setOnCapturedPointerListener(null)
+            videoView.setOnGenericMotionListener(null)
+        }
+    }
+    LaunchedEffect(mouseToPc) {
+        if (!mouseToPc) {
+            mouseForwarder.releaseAll()
+            captureView.releasePointerCapture()
+        }
+    }
+    // A real keyboard types on the PC, except while Settings (with its text boxes) is open.
+    DisposableEffect(settingsOpen) {
+        viewModel.physicalKeys = if (settingsOpen) null else viewModel::onPhysicalKey
+        onDispose { viewModel.physicalKeys = null }
     }
     BackHandler(enabled = bootOpen && !menuOpen) { bootOpen = false }
     BackHandler(enabled = videoOpen) { videoOpen = false }
@@ -254,6 +291,8 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 settings = viewModel.settings,
                 cursorSpeed = cursorSpeed,
                 onCursorSpeed = viewModel::setCursorSpeed,
+                mouseSpeed = mouseSpeed,
+                onMouseSpeed = viewModel::setMouseSpeed,
                 onClose = { settingsOpen = false },
             )
         }
@@ -338,9 +377,15 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
 private class TouchForwarder(
     private val input: InputController,
     private val magnifier: CursorMagnifier,
+    /** A real mouse clicked on the picture (before it was captured). */
+    private val onMouse: () -> Unit,
 ) : View.OnTouchListener {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouch(v: View, event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            onMouse()
+            return true
+        }
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             input.handle(input.interpreter.cancel())
             magnifier.onTouch(event)
@@ -453,5 +498,51 @@ private fun HintBubble(hint: Hint?) {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
+    }
+}
+
+/** A real mouse, captured: moves, buttons and wheel go to the PC. */
+private class MouseForwarder(private val input: InputController) {
+    private var held = 0
+
+    fun onEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_SCROLL -> input.mouseWheel(
+                event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+            )
+            else -> {
+                var dx = event.x
+                var dy = event.y
+                for (h in 0 until event.historySize) {
+                    dx += event.getHistoricalX(h)
+                    dy += event.getHistoricalY(h)
+                }
+                input.mouseMove(dx, dy)
+            }
+        }
+        // Buttons by what's held now (works whichever button events this Android sends).
+        setHeld(bits(event.buttonState))
+        return true
+    }
+
+    /** Lets go of held buttons (capture can end mid-drag). */
+    fun releaseAll() = setHeld(0)
+
+    private fun setHeld(now: Int) {
+        for (b in MouseButton.entries) {
+            val was = held and b.bit != 0
+            val isDown = now and b.bit != 0
+            if (was != isDown) input.mouseButton(b, isDown)
+        }
+        held = now
+    }
+
+    private fun bits(state: Int): Int {
+        var b = 0
+        if (state and MotionEvent.BUTTON_PRIMARY != 0) b = b or MouseButton.LEFT.bit
+        if (state and MotionEvent.BUTTON_SECONDARY != 0) b = b or MouseButton.RIGHT.bit
+        if (state and MotionEvent.BUTTON_TERTIARY != 0) b = b or MouseButton.MIDDLE.bit
+        return b
     }
 }

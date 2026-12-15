@@ -1,5 +1,6 @@
 package io.github.tinytom21.jetpad
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import io.github.tinytom21.jetpad.input.PhysicalKeyboard
 import io.github.tinytom21.jetpad.ui.SessionScreen
 import io.github.tinytom21.jetpad.ui.SessionViewModel
 import io.github.tinytom21.jetpad.ui.SetupScreen
@@ -54,6 +56,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // A real keyboard's keys go straight to the PC, before Android or a text box sees them
+    // (so Tab, arrows and Ctrl shortcuts reach the PC too).
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handler = viewModel.physicalKeys
+        if (handler != null && !isVolumeKey(event.keyCode) && PhysicalKeyboard.isFrom(event) && handler(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Key-ups won't reach us while another window has focus.
+        if (!hasFocus) viewModel.physicalKeyboard.releaseAll()
     }
 
     // While the desktop is showing, volume up opens the menu and volume down the keyboard.

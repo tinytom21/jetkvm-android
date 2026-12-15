@@ -49,6 +49,20 @@ class MouseOutput(private val send: (method: String, params: JSONObject) -> Unit
         }
     }
 
+    private var notchY = 0f
+    private var notchX = 0f
+
+    /** Wheel notches from a real mouse (up and right positive), keeping fractions for later. */
+    fun wheelNotches(vertical: Float, horizontal: Float) {
+        notchY += vertical
+        notchX += horizontal
+        val y = notchY.toInt().coerceIn(-127, 127)
+        val x = notchX.toInt().coerceIn(-127, 127)
+        notchY -= y
+        notchX -= x
+        if (y != 0 || x != 0) send("wheelReport", JSONObject().put("wheelY", y).put("wheelX", x))
+    }
+
     private fun setButtons(newButtons: Int) {
         if (movePending) {
             handler.removeCallbacksAndMessages(null)

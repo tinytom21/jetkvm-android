@@ -59,4 +59,9 @@ class DeviceStore(context: Context) {
     var keyboardLayout: String
         get() = prefs.getString("keyboardLayout", null) ?: "en-UK"
         set(value) = prefs.edit { putString("keyboardLayout", value) }
+
+    /** Remote-screen pixels per count from a real (Bluetooth) mouse. */
+    var mouseSpeed: Float
+        get() = prefs.getFloat("mouseSpeed", 1f)
+        set(value) = prefs.edit { putFloat("mouseSpeed", value) }
 }

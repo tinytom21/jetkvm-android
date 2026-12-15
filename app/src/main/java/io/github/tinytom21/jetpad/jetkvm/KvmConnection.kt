@@ -127,6 +127,12 @@ class KvmConnection(
         sendRpc("keypressReport", JSONObject().put("key", code).put("press", down))
     }
 
+    /** Tells the JetKVM held keys are still held (only over the binary HID channel). */
+    fun sendKeepAlive() {
+        val hid = hidChannel ?: return
+        if (hidReady && hid.state() == DataChannel.State.OPEN) hid.sendBytes(HidRpc.keepAlive())
+    }
+
     @Volatile private var keyboardPath: String? = null
 
     private fun logKeyboardPath(path: String) {
