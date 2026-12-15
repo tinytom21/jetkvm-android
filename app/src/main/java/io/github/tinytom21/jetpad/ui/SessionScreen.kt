@@ -488,6 +488,13 @@ private class TouchForwarder(
     /** A real mouse clicked on the picture (before it was captured). */
     private val onMouse: () -> Unit,
 ) : View.OnTouchListener {
+    // A tap's click that waited to see whether a drag followed.
+    private val flushClick = Runnable {
+        val actions = input.interpreter.flushPendingClick(SystemClock.uptimeMillis())
+        logButtons(actions)
+        input.handle(actions)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouch(v: View, event: MotionEvent): Boolean {
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -516,6 +523,7 @@ private class TouchForwarder(
         input.handle(actions)
         magnifier.onTouch(event)
         holdPill.afterTouch(event)
+        if (input.interpreter.clickPending) v.postDelayed(flushClick, input.interpreter.clickDelayMs + 10)
         return true
     }
 }

@@ -109,9 +109,9 @@ fun SettingsPanel(
                 }
                 Note(
                     if (doubleTapDrags) {
-                        "Double-tap and hold, then move: drags with the left button down."
+                        "Tap, then touch again and move: drags with the left button down, like a laptop touchpad. A single tap clicks after a short pause (in case a drag follows)."
                     } else {
-                        "A double tap is a double click. To drag, rest your thumb still and tap Hold left."
+                        "Taps click at once and a double tap is a double click. To drag, rest your thumb still and tap Hold left."
                     },
                 )
                 Label("Bluetooth mouse")

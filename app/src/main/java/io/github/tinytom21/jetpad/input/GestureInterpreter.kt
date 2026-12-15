@@ -107,6 +107,16 @@ class GestureInterpreter(
     private var lastGestureEndTime = -10_000L
     private var bounce = false
 
+    // Drag mode: a tap's click waits out the double-tap window, so that tap-then-drag reaches the
+    // PC as one press and drag (as a laptop touchpad does), not a click followed by a press,
+    // which Windows takes as a double click.
+    private var pendingClick = false
+    private var pendingClickAt = 0L
+
+    /** A tap's click is waiting; call [flushPendingClick] once [doubleTapWindowMs] has passed. */
+    val clickPending: Boolean get() = pendingClick
+    val clickDelayMs: Long get() = doubleTapWindowMs
+
     // Recent single-finger positions, to measure the wobble as the finger lifts.
     private val recent = ArrayDeque<Triple<Long, Float, Float>>()
 
@@ -130,6 +140,7 @@ class GestureInterpreter(
         // Finger count went up: switch to the multi-finger mode.
         if (points.size > maxFingers) {
             maxFingers = points.size
+            takePendingClick(out)
             if (dragging) {
                 out += GestureAction.ButtonUp(MouseButton.LEFT)
                 dragging = false
@@ -183,10 +194,25 @@ class GestureInterpreter(
         return listOf(GestureAction.ButtonUp(MouseButton.LEFT))
     }
 
+    /** Sends a waiting tap's click once the double-tap window is over and no finger is down. */
+    fun flushPendingClick(timeMs: Long): List<GestureAction> {
+        if (!pendingClick || mode != Mode.NONE || timeMs < pendingClickAt) return emptyList()
+        val out = mutableListOf<GestureAction>()
+        takePendingClick(out)
+        return out
+    }
+
+    private fun takePendingClick(out: MutableList<GestureAction>) {
+        if (!pendingClick) return
+        pendingClick = false
+        out += GestureAction.Click(MouseButton.LEFT)
+    }
+
     /** The system took the touch away (e.g. a system gesture): end without clicking. */
     fun cancel(): List<GestureAction> {
         if (mode == Mode.NONE) return emptyList()
         val out = mutableListOf<GestureAction>()
+        takePendingClick(out)
         if (dragging && keepHeldOnLift) leftHeld = true
         else if (dragging) out += GestureAction.ButtonUp(MouseButton.LEFT)
         dragging = false
@@ -210,8 +236,12 @@ class GestureInterpreter(
         start.clear()
         last.clear()
         points.forEach { start[it.id] = it; last[it.id] = it }
-        bounce = timeMs - lastGestureEndTime < bounceMs
-        secondTapCandidate = !bounce && mode == Mode.ONE && timeMs - lastTapUpTime <= doubleTapWindowMs
+        // A quick second tap is a double tap, however soon it lands; only a touch soon after a
+        // stroke (a thumb bouncing as it lifts) is a bounce.
+        val sinceTap = timeMs - lastTapUpTime
+        secondTapCandidate = mode == Mode.ONE && sinceTap in TAP_BOUNCE_MS..doubleTapWindowMs
+        bounce = !secondTapCandidate && timeMs - lastGestureEndTime < bounceMs
+        if (!secondTapCandidate) takePendingClick(out)
         recent.clear()
         log?.invoke(
             "down fingers=${points.size} sinceLastTap=${timeMs - lastTapUpTime}ms" +
@@ -234,6 +264,8 @@ class GestureInterpreter(
             moved = true
             // Double-tap then drag (or any drag in direct-touch mode) holds the left button.
             if (((secondTapCandidate && doubleTapDrags) || directTouch) && !leftHeld) {
+                // The first tap's waiting click becomes this press.
+                pendingClick = false
                 out += GestureAction.ButtonDown(MouseButton.LEFT)
                 dragging = true
             }
@@ -277,6 +309,8 @@ class GestureInterpreter(
                 " keepHeld=$keepHeldOnLift held=$leftHeld",
         )
         liftWobble(timeMs)?.let { out += it }
+        // A second touch that didn't drag: the first tap's click goes now.
+        takePendingClick(out)
         when {
             dragging && keepHeldOnLift -> {
                 // Lifted while the hold pop-up shows: keep the button down.
@@ -300,7 +334,13 @@ class GestureInterpreter(
             !moved && quick && maxFingers >= 3 -> out += GestureAction.Click(MouseButton.MIDDLE)
             !moved && quick && maxFingers == 2 -> out += GestureAction.Click(MouseButton.RIGHT)
             !moved && maxFingers == 1 && (quick || directTouch) -> {
-                out += GestureAction.Click(MouseButton.LEFT)
+                if (doubleTapDrags && !directTouch && !secondTapCandidate) {
+                    // Wait: a second touch may turn this into a drag.
+                    pendingClick = true
+                    pendingClickAt = timeMs + doubleTapWindowMs
+                } else {
+                    out += GestureAction.Click(MouseButton.LEFT)
+                }
                 // A double-tap's second click shouldn't start another double-tap window.
                 lastTapUpTime = if (secondTapCandidate) -10_000L else timeMs
             }
@@ -313,6 +353,11 @@ class GestureInterpreter(
         recent.clear()
         lastGestureEndTime = timeMs
         keepHeldOnLift = false
+    }
+
+    private companion object {
+        /** A touch this soon after a tap is the thumb bouncing, not a second tap. */
+        const val TAP_BOUNCE_MS = 30L
     }
 
     /** If the finger only wobbled a little just before lifting, undo that last bit. */

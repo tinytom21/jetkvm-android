@@ -24,6 +24,17 @@ class GestureInterpreterTest {
     @Test
     fun tapIsLeftClick() {
         val a = run(0L to listOf(p(0, 100f, 100f)), 80L to emptyList())
+        // The click waits out the double-tap window (a drag might follow)...
+        assertEquals(listOf(GestureEnded), a)
+        assertEquals(emptyList<GestureAction>(), g.flushPendingClick(200L))
+        // ...then goes.
+        assertEquals(listOf(Click(MouseButton.LEFT)), g.flushPendingClick(400L))
+    }
+
+    @Test
+    fun tapClicksAtOnceInDoubleClickMode() {
+        g.doubleTapDrags = false
+        val a = run(0L to listOf(p(0, 100f, 100f)), 80L to emptyList())
         assertEquals(listOf(Click(MouseButton.LEFT), GestureEnded), a)
     }
 
@@ -60,10 +71,12 @@ class GestureInterpreterTest {
             300L to listOf(p(0, 250f, 100f)),
             900L to emptyList(),
         )
-        assertEquals(Click(MouseButton.LEFT), a[0])
+        // One press and drag, with no click before it (Windows would see a double click).
+        assertFalse(a.any { it is Click })
+        assertEquals(emptyList<GestureAction>(), g.flushPendingClick(2000L))
         val down = a.indexOf(ButtonDown(MouseButton.LEFT))
         val up = a.indexOf(ButtonUp(MouseButton.LEFT))
-        assertTrue(down in 1 until up)
+        assertTrue(down in 0 until up)
         assertTrue(a.subList(down, up).any { it is MoveCursor })
     }
 
@@ -169,12 +182,23 @@ class GestureInterpreterTest {
 
     @Test
     fun aBounceAfterLiftingDoesNotClickAgain() {
-        // Tap, then the thumb brushes the glass again 40 ms after lifting.
+        // Tap, then the thumb brushes the glass again 20 ms after lifting.
         val a = run(
             0L to listOf(p(0, 100f, 100f)), 70L to emptyList(),
-            110L to listOf(p(0, 101f, 100f)), 130L to emptyList(),
-        )
+            90L to listOf(p(0, 101f, 100f)), 110L to emptyList(),
+        ) + g.flushPendingClick(1000L)
         assertEquals(1, a.count { it == Click(MouseButton.LEFT) })
+    }
+
+    @Test
+    fun aFastSecondTapStillStartsADrag() {
+        // From a real log: the second touch landed 67 ms after the first tap lifted.
+        val a = run(
+            0L to listOf(p(0, 100f, 100f)), 66L to emptyList(),
+            133L to listOf(p(0, 100f, 100f)), 200L to listOf(p(0, 200f, 100f)), 900L to emptyList(),
+        )
+        assertTrue(a.contains(ButtonDown(MouseButton.LEFT)))
+        assertFalse(a.any { it is Click })
     }
 
     @Test
