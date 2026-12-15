@@ -41,7 +41,7 @@ haven't been tried; reports either way are useful.
 | Magnifier | ✅ Tested |
 | Phone keyboard, key strip, special keys | ✅ Tested |
 | Boot panel: picking Linux or Windows in GRUB | ✅ Tested |
-| Video quality, OS Services video resolution and mirror / extra screen | ✅ Tested (resolution on Linux, mirror on Windows) |
+| Video quality, OS Services video resolution and mirror / extra screen | ✅ Tested (resolution on Linux, mirror on Windows; two-screen PC fixed by mirroring on Linux) |
 | Clipboard both ways (OS Services) | ✅ Tested |
 | Settings, mounting the OS Services installer | ✅ Tested |
 | Sound from the PC | ✅ Tested |
@@ -152,6 +152,15 @@ With OS Services on the PC, Menu → **Video & sound** can switch the picture fr
 capture to OS Services video (sent over USB, up to 3840 × 2160), pick its size, and choose
 what the PC shows: **Mirror main screen** (the JetKVM sees the same desktop as your monitor)
 or **Extra screen** (the PC gets an extra monitor of its own, which is the JetKVM's default).
+
+### PC with more than one screen
+
+Jetpad moves the pointer to exact points on the screen. If the PC has its own monitor as well
+as the JetKVM's HDMI, and shows them as two screens side by side, the PC spreads those points
+across both: the pointer lands in the wrong place and the zoomed view stops following it.
+Set the PC to mirror (duplicate) its screens. On Linux Mint: System Settings → Display →
+**Mirror displays**. On Windows: **Win + P** → **Duplicate**. With OS Services video on, its
+**Mirror main screen** setting does this for you.
 
 ### Clipboard (OS Services)
 
