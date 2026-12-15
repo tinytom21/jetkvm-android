@@ -42,6 +42,10 @@ data class VideoInfo(
     val osVideoEnabled: Boolean? = null,
     val osResolution: String? = null,
     val osVideoError: String? = null,
+    /** The JetKVM has a picture to send. */
+    val ready: Boolean? = null,
+    /** Why not: "no_signal", "no_lock" or "out_of_range". */
+    val error: String? = null,
 )
 
 /** Position of each system in the boot menu, as presses of Down from the top. */
@@ -193,6 +197,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         val os = state.optJSONObject("osServices")
         updateVideo {
             it.copy(
+                ready = state.optBoolean("ready"),
+                error = state.optString("error").ifEmpty { null },
                 width = state.optInt("width"),
                 height = state.optInt("height"),
                 fps = state.optDouble("fps", 0.0),
@@ -227,6 +233,15 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /** Tries to wake a sleeping PC: a USB wake-up signal, then a tap of Shift. */
+    fun wakePc() {
+        connection?.callRpc("wakeHost") { answer ->
+            if (answer.has("error")) AppLog.w(TAG, "wakeHost: ${answer.opt("error")}")
+        }
+        keyboard.tap(0xE1)
+        hint("Woke the PC (if it was asleep)")
     }
 
     fun ctrlAltDel() = keyboard.tap(HidKeys.DELETE, HidKeys.MOD_CTRL or HidKeys.MOD_ALT)

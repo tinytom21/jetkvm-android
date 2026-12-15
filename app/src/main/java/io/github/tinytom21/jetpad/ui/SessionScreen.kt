@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -196,9 +197,11 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                 ) {
                     StatusCard(
                         status,
+                        video = videoInfo,
+                        onWake = viewModel::wakePc,
                         onRetry = { viewModel.connect() },
                         onChangeDevice = exit,
-                        onCopyLog = { AppLog.copyToClipboard(context) },
+                        onCopyLog = { AppLog.share(context) },
                     )
                 }
 
@@ -278,10 +281,9 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                         input.releaseAll()
                         close()
                     },
-                    MenuItem("Copy debug log") {
-                        AppLog.copyToClipboard(context)
-                        hint = Hint("Debug log copied")
+                    MenuItem("Share debug log") {
                         close()
+                        AppLog.share(context)
                     },
                     MenuItem("Disconnect") { exit() },
                 ),
@@ -320,6 +322,8 @@ private class TouchForwarder(
 @Composable
 private fun StatusCard(
     status: ConnectionStatus,
+    video: VideoInfo,
+    onWake: () -> Unit,
     onRetry: () -> Unit,
     onChangeDevice: () -> Unit,
     onCopyLog: () -> Unit,
@@ -339,18 +343,38 @@ private fun StatusCard(
                     when (status) {
                         is ConnectionStatus.Connecting ->
                             if (status.attempt > 1) "Reconnecting… (attempt ${status.attempt})" else "Connecting…"
-                        ConnectionStatus.Connected -> "Waiting for video…"
+                        ConnectionStatus.Connected -> when (video.error) {
+                            "no_signal" -> "No picture from the PC. It may be asleep, off, or not sending to this display yet."
+                            "no_lock", "out_of_range" -> "The JetKVM can't read the PC's picture (${video.error}). Try a lower resolution on the PC."
+                            else -> "Waiting for video…"
+                        }
                         else -> "Starting…"
                     },
                     color = Color.White,
+                    textAlign = TextAlign.Center,
                 )
+                if (status == ConnectionStatus.Connected) {
+                    // Give the picture a few seconds before offering help.
+                    var slow by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        delay(4000)
+                        slow = true
+                    }
+                    if (slow || video.error != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = onWake) { Text("Wake PC") }
+                            OutlinedButton(onClick = onRetry) { Text("Reconnect") }
+                        }
+                        TextButton(onClick = onCopyLog) { Text("Share debug log") }
+                    }
+                }
             }
             is ConnectionStatus.Retrying -> {
                 CircularProgressIndicator(modifier = Modifier.size(32.dp))
                 Text(status.reason, color = Color.White)
                 Text("Trying again in ${status.seconds}s", color = Color.LightGray)
                 OutlinedButton(onClick = onChangeDevice) { Text("Change JetKVM") }
-                TextButton(onClick = onCopyLog) { Text("Copy debug log") }
+                TextButton(onClick = onCopyLog) { Text("Share debug log") }
             }
             is ConnectionStatus.Failed -> {
                 Text(status.reason, color = Color.White)
@@ -358,7 +382,7 @@ private fun StatusCard(
                     Button(onClick = onRetry) { Text("Try again") }
                     OutlinedButton(onClick = onChangeDevice) { Text("Change JetKVM") }
                 }
-                TextButton(onClick = onCopyLog) { Text("Copy debug log") }
+                TextButton(onClick = onCopyLog) { Text("Share debug log") }
             }
         }
     }

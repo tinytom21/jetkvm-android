@@ -3,8 +3,11 @@ package io.github.tinytom21.jetpad
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.util.Log
+import androidx.core.content.FileProvider
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -33,14 +36,47 @@ object AppLog {
     @Synchronized
     fun text(): String = lines.joinToString("\n")
 
-    fun copyToClipboard(context: Context) {
+    private fun report(context: Context): String {
         val version = try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         } catch (_: Exception) {
             "?"
         }
-        val report = "Jetpad $version on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n\n" + text()
-        context.getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("Jetpad debug log", report))
+        return "Jetpad $version on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n\n" + text()
     }
+
+    /**
+     * Opens Android's share menu with the log as a text file, so it can go to any app
+     * (big logs are often refused when pasted).
+     */
+    fun share(context: Context) {
+        try {
+            val dir = File(context.cacheDir, "logs").apply { mkdirs() }
+            val file = File(dir, "jetpad-debug-log.txt")
+            file.writeText(report(context))
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".logs", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Jetpad debug log")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(send, "Share debug log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (e: Exception) {
+            w("AppLog", "Couldn't share the log", e)
+            copyToClipboard(context)
+        }
+    }
+
+    /** Copies the most recent part of the log (small enough to paste anywhere). */
+    fun copyToClipboard(context: Context) {
+        val all = report(context)
+        val text = if (all.length > CLIPBOARD_MAX) "…" + all.takeLast(CLIPBOARD_MAX) else all
+        context.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("Jetpad debug log", text))
+    }
+
+    private const val CLIPBOARD_MAX = 20_000
 }
