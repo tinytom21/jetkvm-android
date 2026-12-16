@@ -28,10 +28,11 @@ See [docs/PLAN.md](docs/PLAN.md) for the goal and the milestones.
 
 ## What's been tested
 
-Tested by the author on a **Samsung Galaxy S23** (Android 17) with a **JetKVM** (firmware
-0.5.25) reached over **Tailscale**, attached to a **Windows** PC and a **Linux Mint** PC,
-with a UK keyboard layout. Other phones, JetKVM versions and setups should work but
-haven't been tried; reports either way are useful.
+Tested by the author on a **Samsung Galaxy S23** (Android 17) with a **JetKVM Mini Wireless**
+(firmware 0.5.25, on Wi-Fi) reached over **Tailscale**, attached to a **Windows** PC and a
+**Linux Mint** PC, with a UK keyboard layout. That's the only JetKVM model it has been tried
+on: the original JetKVM and other models use the same firmware and should work, but haven't
+been tested. Other phones and setups haven't been tried either; reports either way are useful.
 
 | Feature | Tested? |
 |---|---|
