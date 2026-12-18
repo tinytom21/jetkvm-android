@@ -165,6 +165,15 @@ class KvmConnection(
         }
     }
 
+    /** A text "ping" on signaling every 25 s, as JetKVM's web UI sends; the JetKVM answers "pong". */
+    private val signalingPing = object : Runnable {
+        override fun run() {
+            if (finished) return
+            webSocket?.send("ping")
+            handler.postDelayed(this, SIGNALING_PING_MS)
+        }
+    }
+
     private val heartbeat = object : Runnable {
         override fun run() {
             if (finished) return
@@ -293,7 +302,10 @@ class KvmConnection(
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 AppLog.i(TAG, "Signaling connected (HTTP ${response.code})")
-                handler.post { createPeerAndOffer() }
+                handler.post {
+                    createPeerAndOffer()
+                    handler.postDelayed(signalingPing, SIGNALING_PING_MS)
+                }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -638,13 +650,16 @@ class KvmConnection(
         private const val SIGNALING_LOST_QUIET_MS = 1_200L
         private const val FIRST_STATS_MS = 2_000L
         private const val STATS_MS = 10_000L
+        private const val SIGNALING_PING_MS = 25_000L
 
         private val QUIET_METHODS = setOf("absMouseReport", "wheelReport", "keyboardReport", "keypressReport")
 
         fun httpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.SECONDS)
-            .pingInterval(15, TimeUnit.SECONDS)
+            // No WebSocket ping frames: a browser can't send them, and with them the JetKVM
+            // (firmware 0.5.25/0.5.26) ended every session 90 s in, around the 6th ping. Text
+            // "ping" messages every 25 s instead, as JetKVM's web UI sends (signalingPing).
             .build()
     }
 }
