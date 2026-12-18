@@ -84,4 +84,16 @@ class ViewportMathTest {
         val v = ViewportMath.follow(1920f, 1080f, 1920f, 1080f, z, 1f, 0.5f, margin = 100f)
         assertEquals(0.75f, v.centerX, eps) // can't scroll past the right edge
     }
+
+    @Test
+    fun actualSizeShowsOneVideoPixelPerViewPixel() {
+        val v = ViewportMath.actualSize(1080f, 2000f, 1920f, 1080f, 0.1f, 0.5f)
+        val r = ViewportMath.displayRect(1080f, 2000f, 1920f, 1080f, v)
+        assertEquals(1920f, r.width, 0.5f)
+        assertEquals(1080f, r.height, 0.5f)
+        // Centred on the cursor as far as the edge allows: the left edge stays on screen.
+        assertEquals(0f, r.left, 0.5f)
+        // A phone bigger than the video: fitting is already actual size.
+        assertEquals(1f, ViewportMath.actualSize(3000f, 2000f, 1280f, 720f, 0.5f, 0.5f).zoom, 0.001f)
+    }
 }

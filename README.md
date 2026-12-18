@@ -73,6 +73,9 @@ been tested. Other phones and setups haven't been tried either; reports either w
 | Back twice | Disconnect |
 
 When zoomed in, the view follows the cursor as it nears the edge of the phone's screen.
+The menu's **Actual size** button zooms to one PC pixel per phone pixel around the cursor,
+the sharpest the picture gets; zooming in further than that makes text softer. When zoomed
+in, the same button reads **Zoom to fit**.
 
 | Button | Does |
 |---|---|

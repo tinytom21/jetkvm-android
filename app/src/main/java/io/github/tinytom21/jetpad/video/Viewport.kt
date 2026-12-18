@@ -98,5 +98,12 @@ object ViewportMath {
         return clamp(viewW, viewH, videoW, videoH, v)
     }
 
+    /** The viewport where one video pixel is one view pixel, centred on ([nx], [ny]). */
+    fun actualSize(viewW: Float, viewH: Float, videoW: Float, videoH: Float, nx: Float, ny: Float): Viewport {
+        val fit = fitScale(viewW, viewH, videoW, videoH)
+        val zoom = if (fit > 0f) (1f / fit).coerceAtLeast(1f) else 1f
+        return clamp(viewW, viewH, videoW, videoH, Viewport(zoom, nx, ny))
+    }
+
     const val MAX_ZOOM = 6f
 }

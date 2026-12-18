@@ -398,9 +398,16 @@ fun SessionScreen(viewModel: SessionViewModel, window: Window, onExit: () -> Uni
                             close()
                             toggleKeyboard()
                         },
-                        MenuItem("Zoom to fit", Icons.Filled.FitScreen) {
-                            input.resetZoom()
-                            close()
+                        if (input.isFit) {
+                            MenuItem("Actual size", Icons.Filled.ZoomIn) {
+                                input.zoomToActualSize()
+                                close()
+                            }
+                        } else {
+                            MenuItem("Zoom to fit", Icons.Filled.FitScreen) {
+                                input.resetZoom()
+                                close()
+                            }
                         },
                         MenuItem("Paste from phone", Icons.Filled.ContentPaste) {
                             close()

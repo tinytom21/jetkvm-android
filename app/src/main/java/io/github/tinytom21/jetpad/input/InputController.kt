@@ -158,6 +158,19 @@ class InputController(
         onViewportSettled(_viewport.value)
     }
 
+    /** True when the whole remote screen fits (not zoomed in). */
+    val isFit: Boolean get() = _viewport.value.zoom <= 1.01f
+
+    /**
+     * Zooms so one remote pixel covers one phone pixel (the sharpest picture), centred on the
+     * cursor. When the phone is as big as the remote screen or bigger, fitting is already that.
+     */
+    fun zoomToActualSize() {
+        if (!ready) return
+        _viewport.value = ViewportMath.actualSize(viewW, viewH, videoW, videoH, trackpad.x, trackpad.y)
+        onViewportSettled(_viewport.value)
+    }
+
     /** Releases held buttons, e.g. when the touch is cancelled or the connection drops. */
     fun releaseAll() = mouse.releaseAll()
 
