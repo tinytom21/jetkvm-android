@@ -79,6 +79,21 @@ class KvmConnection(
     @Volatile private var lastHeardMs = 0L
     private var lastBeatMs = 0L
     private val heartbeatIds = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
+    /**
+     * The JetKVM dropped signaling while connected. When the whole link goes with it (the rpc
+     * channel goes quiet too), reconnect straight away rather than wait for the heartbeat.
+     */
+    private fun checkAfterSignalingLost() {
+        handler.postDelayed({
+            if (finished) return@postDelayed
+            val silent = SystemClock.elapsedRealtime() - lastHeardMs
+            if (silent > SIGNALING_LOST_QUIET_MS) {
+                AppLog.w(TAG, "Signaling dropped and nothing from the JetKVM for $silent ms; reconnecting")
+                finish("The JetKVM dropped the connection", retry = true)
+            }
+        }, SIGNALING_LOST_QUIET_MS)
+    }
+
     private val heartbeat = object : Runnable {
         override fun run() {
             if (finished) return
@@ -225,7 +240,9 @@ class KvmConnection(
                     } else if (!connected) {
                         finish("The JetKVM closed the connection ($code ${reason.ifEmpty { "no reason" }})", retry = true)
                     }
-                    // Once WebRTC is up, signaling closing on its own is harmless.
+                    // Once WebRTC is up, signaling closing on its own is harmless, unless the
+                    // JetKVM went quiet with it.
+                    else checkAfterSignalingLost()
                 }
             }
 
@@ -240,7 +257,10 @@ class KvmConnection(
                 AppLog.w(TAG, "Signaling failed: ${t.message}; HTTP $code; " +
                     "headers=${response?.headers?.toMultimap()}; body=$body", t)
                 handler.post {
-                    if (connected) return@post
+                    if (connected) {
+                        checkAfterSignalingLost()
+                        return@post
+                    }
                     if (code == 401) {
                         authRequired = true
                         finish("The JetKVM needs its password", retry = false)
@@ -511,6 +531,7 @@ class KvmConnection(
         private const val DISCONNECT_GRACE_MS = 4_000L
         private const val BEAT_MS = 1_000L
         private const val STALL_MS = 3_500L
+        private const val SIGNALING_LOST_QUIET_MS = 1_200L
 
         private val QUIET_METHODS = setOf("absMouseReport", "wheelReport", "keyboardReport", "keypressReport")
 
