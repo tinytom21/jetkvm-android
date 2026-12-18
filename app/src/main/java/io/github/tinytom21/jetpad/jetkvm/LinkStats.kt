@@ -49,6 +49,31 @@ object LinkStats {
         return "${side(local)} -> ${side(remote)}"
     }
 
+    /** The video codec, picture size and decoder, e.g. "video/H265 1920x1080, decoder c2.qti.hevc.decoder". */
+    fun video(report: RTCStatsReport): String? {
+        val stats = report.statsMap
+        val v = stats.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }?.members
+            ?: return null
+        val codec = (v["codecId"] as? String)?.let { stats[it]?.members?.get("mimeType") } ?: "?"
+        val w = v["frameWidth"]
+        val h = v["frameHeight"]
+        val size = if (w != null && h != null) " ${w}x$h" else ""
+        val decoder = v["decoderImplementation"]?.let { ", decoder $it" } ?: ""
+        val efficient = when (v["powerEfficientDecoder"]) {
+            true -> " (hardware)"
+            false -> " (software)"
+            else -> ""
+        }
+        return "$codec$size$decoder$efficient"
+    }
+
+    /** The video codecs an SDP offers, in order, e.g. "VP8, VP9, H264, H265, AV1". */
+    fun offeredVideoCodecs(sdp: String): String {
+        val video = sdp.split("\nm=").firstOrNull { it.startsWith("video") || it.startsWith("m=video") } ?: return "?"
+        return Regex("a=rtpmap:\\d+ ([A-Za-z0-9]+)/").findAll(video).map { it.groupValues[1] }
+            .filter { it !in setOf("rtx", "red", "ulpfec", "flexfec-03") }.distinct().joinToString(", ")
+    }
+
     /** Running totals that [health] compares against to give rates. */
     data class Totals(val atUs: Double = 0.0, val bytesIn: Long = 0, val frames: Long = 0)
 

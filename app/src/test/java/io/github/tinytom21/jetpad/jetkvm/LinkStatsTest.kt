@@ -17,4 +17,12 @@ class LinkStatsTest {
         assertEquals("mdns", LinkStats.addressKind("abc-123.local"))
         assertEquals("?", LinkStats.addressKind(null))
     }
+
+    @Test
+    fun offeredCodecs() {
+        val sdp = "v=0\r\nm=audio 9 UDP 111\r\na=rtpmap:111 opus/48000/2\r\n" +
+            "m=video 9 UDP 96 97 98 99\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\n" +
+            "a=rtpmap:98 H264/90000\r\na=rtpmap:99 H265/90000\r\nm=application 9 UDP\r\n"
+        assertEquals("VP8, H264, H265", LinkStats.offeredVideoCodecs(sdp))
+    }
 }

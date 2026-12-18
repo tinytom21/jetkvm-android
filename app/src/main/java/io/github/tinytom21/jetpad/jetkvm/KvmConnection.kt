@@ -89,6 +89,7 @@ class KvmConnection(
     private var lastNetworkState: String? = null
     private var connectedAtMs = 0L
     private var lastPath: String? = null
+    private var lastVideo: String? = null
     private var totals = LinkStats.Totals()
     /**
      * The JetKVM dropped signaling while connected. When the whole link goes with it (the rpc
@@ -122,6 +123,11 @@ class KvmConnection(
                     if (path != null && path != lastPath) {
                         lastPath = path
                         AppLog.i(TAG, "Link path: $path")
+                    }
+                    val video = LinkStats.video(report)
+                    if (video != null && video != lastVideo) {
+                        lastVideo = video
+                        AppLog.i(TAG, "Video: $video")
                     }
                     val (line, next) = LinkStats.health(report, totals)
                     totals = next
@@ -412,7 +418,8 @@ class KvmConnection(
         val description = peer?.localDescription ?: return
         offerSent = true
         AppLog.i(TAG, "Sending offer (${description.description.length} bytes, " +
-            "${description.description.lines().count { it.startsWith("a=candidate") }} candidates)")
+            "${description.description.lines().count { it.startsWith("a=candidate") }} candidates; " +
+            "video codecs ${LinkStats.offeredVideoCodecs(description.description)})")
         webSocket?.send(SignalingProtocol.encodeOffer(description.description))
         // If WebRTC hasn't connected in a while, start over.
         handler.postDelayed({ if (!connected) finish("Timed out setting up video", retry = true) }, CONNECT_TIMEOUT_MS)
