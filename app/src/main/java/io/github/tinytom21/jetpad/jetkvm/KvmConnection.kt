@@ -142,6 +142,15 @@ class KvmConnection(
         }
     }
 
+    private fun logVideoSettings() {
+        callRpc("getVideoCodecPreference") { answer ->
+            AppLog.i(TAG, "JetKVM video codec setting: ${answer.opt("result") ?: answer.opt("error")}")
+        }
+        callRpc("getStreamQualityFactor") { answer ->
+            AppLog.i(TAG, "JetKVM quality setting: ${answer.opt("result") ?: answer.opt("error")}")
+        }
+    }
+
     private fun logTailscaleStatus() {
         callRpc("getTailscaleStatus") { answer ->
             val r = answer.optJSONObject("result")
@@ -455,6 +464,7 @@ class KvmConnection(
                             handler.postDelayed(heartbeat, BEAT_MS)
                             handler.postDelayed(linkStats, FIRST_STATS_MS)
                             handler.postDelayed({ logTailscaleStatus() }, FIRST_STATS_MS)
+                            handler.postDelayed({ logVideoSettings() }, FIRST_STATS_MS)
                             listener.onConnected()
                         }
                     }
