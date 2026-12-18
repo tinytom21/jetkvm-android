@@ -24,6 +24,7 @@ import io.github.tinytom21.jetpad.input.RestartCommand
 import io.github.tinytom21.jetpad.jetkvm.DeviceSettings
 import io.github.tinytom21.jetpad.jetkvm.KvmAuth
 import io.github.tinytom21.jetpad.jetkvm.KvmConnection
+import io.github.tinytom21.jetpad.jetkvm.PhoneNetworkLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -533,6 +534,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private var attempt = 0
     private var wanted = false
 
+    /** Logs the phone's own network changes while connecting or connected. */
+    private val phoneNetwork = PhoneNetworkLog(app)
+
     /** Start (or restart) connecting to the saved device, retrying until [disconnect]. */
     fun connect() {
         AppLog.i(TAG, "Connect requested")
@@ -555,18 +559,21 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         keyboard.releaseAll()
         connection?.close()
         connection = null
+        phoneNetwork.stop()
         _status.value = ConnectionStatus.Idle
     }
 
     private fun open() {
         val address = store.address ?: return
         connection?.close()
+        phoneNetwork.start()
         attempt++
         _status.value = ConnectionStatus.Connecting(attempt)
         lateinit var c: KvmConnection
         // Callbacks arrive on the connection's thread; hop to the main thread and ignore
         // anything from a connection that has since been replaced.
-        c = KvmConnection(address, factory, httpClient, sinkProxy, authCookie = authCookie, listener = object : KvmConnection.Listener {
+        c = KvmConnection(address, factory, httpClient, sinkProxy, authCookie = authCookie,
+            healthExtra = { phoneNetwork.signalDbm?.let { "phone Wi-Fi $it dBm" } }, listener = object : KvmConnection.Listener {
             override fun onDeviceVersion(version: String?) {
                 _deviceVersion.value = version
             }
@@ -810,6 +817,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         disconnect()
+        phoneNetwork.stop()
         eglBase.release()
         audioModule.release()
     }

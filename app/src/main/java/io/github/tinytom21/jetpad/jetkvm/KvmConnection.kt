@@ -12,6 +12,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import org.webrtc.AudioTrack
+import org.webrtc.CandidatePairChangeEvent
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -43,6 +44,8 @@ class KvmConnection(
     private val listener: Listener,
     /** The login cookie ("authToken=…") when the JetKVM has a password; null otherwise. */
     private val authCookie: String? = null,
+    /** Extra words for each link-health log line (the phone's Wi-Fi signal). */
+    private val healthExtra: () -> String? = { null },
 ) {
     interface Listener {
         fun onDeviceVersion(version: String?)
@@ -78,7 +81,15 @@ class KvmConnection(
     // rather than wait for WebRTC to notice, which takes 10 s or more.
     @Volatile private var lastHeardMs = 0L
     private var lastBeatMs = 0L
-    private val heartbeatIds = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
+    private val heartbeatSent = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    // For the link-health log line: since the last line, the slowest heartbeat answer and how
+    // many networkState events the JetKVM sent.
+    private var slowestBeatMs = 0L
+    private var networkStateEvents = 0
+    private var lastNetworkState: String? = null
+    private var connectedAtMs = 0L
+    private var lastPath: String? = null
+    private var totals = LinkStats.Totals()
     /**
      * The JetKVM dropped signaling while connected. When the whole link goes with it (the rpc
      * channel goes quiet too), reconnect straight away rather than wait for the heartbeat.
@@ -94,6 +105,51 @@ class KvmConnection(
         }, SIGNALING_LOST_QUIET_MS)
     }
 
+    /** ", 90.1 s after connecting" once connected, else "". */
+    private fun connectedFor(): String =
+        if (connectedAtMs == 0L) "" else
+            ", %.1f s after connecting".format((SystemClock.elapsedRealtime() - connectedAtMs) / 1000.0)
+
+    /** Every STATS_MS once connected: the network path when it changes, and the link's health. */
+    private val linkStats = object : Runnable {
+        override fun run() {
+            if (finished) return
+            val pc = peer ?: return
+            pc.getStats { report ->
+                handler.post {
+                    if (finished) return@post
+                    val path = LinkStats.path(report)
+                    if (path != null && path != lastPath) {
+                        lastPath = path
+                        AppLog.i(TAG, "Link path: $path")
+                    }
+                    val (line, next) = LinkStats.health(report, totals)
+                    totals = next
+                    val extra = healthExtra()?.let { ", $it" } ?: ""
+                    AppLog.i(TAG, "Link: $line, slowest heartbeat ${slowestBeatMs} ms, " +
+                        "networkState x$networkStateEvents$extra${connectedFor()}")
+                    slowestBeatMs = 0
+                    networkStateEvents = 0
+                }
+            }
+            handler.postDelayed(this, STATS_MS)
+        }
+    }
+
+    private fun logTailscaleStatus() {
+        callRpc("getTailscaleStatus") { answer ->
+            val r = answer.optJSONObject("result")
+            if (r == null) {
+                AppLog.i(TAG, "JetKVM Tailscale: ${answer.opt("error") ?: "no answer"}")
+                return@callRpc
+            }
+            AppLog.i(TAG, "JetKVM Tailscale: enabled=${r.optBoolean("enabled")} running=${r.optBoolean("running")} " +
+                "builtin=${r.optBoolean("builtin")} state=${r.optString("backendState")} " +
+                "health=${r.optJSONArray("health") ?: "[]"}" +
+                (r.optString("error").takeIf { it.isNotEmpty() }?.let { " error=$it" } ?: ""))
+        }
+    }
+
     private val heartbeat = object : Runnable {
         override fun run() {
             if (finished) return
@@ -107,10 +163,10 @@ class KvmConnection(
                 finish("The link to the JetKVM froze", retry = true)
                 return
             }
-            if (heartbeatIds.size > 100) heartbeatIds.clear()
+            if (heartbeatSent.size > 100) heartbeatSent.clear()
             val id = nextRpcId.getAndIncrement()
-            heartbeatIds += id
-            if (!sendRpc("getDeviceID", JSONObject(), id)) heartbeatIds -= id
+            heartbeatSent[id] = now
+            if (!sendRpc("getDeviceID", JSONObject(), id)) heartbeatSent.remove(id)
             handler.postDelayed(this, BEAT_MS)
         }
     }
@@ -230,7 +286,7 @@ class KvmConnection(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                AppLog.i(TAG, "Signaling closing: $code $reason")
+                AppLog.i(TAG, "Signaling closing: $code $reason${connectedFor()}")
                 webSocket.close(1000, null)
                 handler.post {
                     // The device closes signaling with "session expired" when a password is set.
@@ -255,7 +311,7 @@ class KvmConnection(
                     null
                 }
                 AppLog.w(TAG, "Signaling failed: ${t.message}; HTTP $code; " +
-                    "headers=${response?.headers?.toMultimap()}; body=$body", t)
+                    "headers=${response?.headers?.toMultimap()}; body=$body${connectedFor()}", t)
                 handler.post {
                     if (connected) {
                         checkAfterSignalingLost()
@@ -388,7 +444,10 @@ class KvmConnection(
                             connected = true
                             lastHeardMs = SystemClock.elapsedRealtime()
                             lastBeatMs = lastHeardMs
+                            connectedAtMs = lastHeardMs
                             handler.postDelayed(heartbeat, BEAT_MS)
+                            handler.postDelayed(linkStats, FIRST_STATS_MS)
+                            handler.postDelayed({ logTailscaleStatus() }, FIRST_STATS_MS)
                             listener.onConnected()
                         }
                     }
@@ -412,8 +471,17 @@ class KvmConnection(
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
-        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
-        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+            AppLog.i(TAG, "ICE: $state${connectedFor()}")
+        }
+
+        override fun onIceConnectionReceivingChange(receiving: Boolean) {
+            AppLog.i(TAG, "ICE receiving: $receiving${connectedFor()}")
+        }
+
+        override fun onSelectedCandidatePairChanged(event: CandidatePairChangeEvent) {
+            AppLog.i(TAG, "ICE path changed: ${event.reason}${connectedFor()}")
+        }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
         override fun onAddStream(stream: MediaStream) = Unit
         override fun onRemoveStream(stream: MediaStream) = Unit
@@ -440,8 +508,10 @@ class KvmConnection(
                 }
                 if (message.has("id")) {
                     val id = message.optInt("id", -1)
-                    if (heartbeatIds.remove(id)) {
+                    val beatSent = heartbeatSent.remove(id)
+                    if (beatSent != null) {
                         pendingMethods.remove(id)
+                        slowestBeatMs = maxOf(slowestBeatMs, SystemClock.elapsedRealtime() - beatSent)
                         return@post
                     }
                     rpcCallbacks.remove(id)?.invoke(message)
@@ -451,6 +521,23 @@ class KvmConnection(
                     }
                     // Answers to mouse/keyboard reports are many and say nothing; skip them.
                     if (method != null && method in QUIET_METHODS) return@post
+                }
+                if (message.optString("method") == "networkState") {
+                    // Sent about once a second; log it only when something other than its
+                    // timestamp changes, and count the rest in the link-health line.
+                    networkStateEvents++
+                    val params = message.optJSONObject("params")
+                    if (params != null) {
+                        val same = JSONObject(params.toString()).apply {
+                            remove("last_updated")
+                            remove("mac_address")
+                        }.toString()
+                        if (same != lastNetworkState) {
+                            lastNetworkState = same
+                            AppLog.i(TAG, "JetKVM network: ${same.take(400)}")
+                        }
+                    }
+                    return@post
                 }
                 listener.onRpcMessage(message)
             }
@@ -496,7 +583,7 @@ class KvmConnection(
     private fun finish(reason: String?, retry: Boolean) {
         if (finished) return
         finished = true
-        AppLog.i(TAG, "Closing: ${reason ?: "requested"}")
+        AppLog.i(TAG, "Closing: ${reason ?: "requested"}${connectedFor()}")
         handler.removeCallbacksAndMessages(null)
         try {
             rpcChannel?.unregisterObserver()
@@ -532,6 +619,8 @@ class KvmConnection(
         private const val BEAT_MS = 1_000L
         private const val STALL_MS = 3_500L
         private const val SIGNALING_LOST_QUIET_MS = 1_200L
+        private const val FIRST_STATS_MS = 2_000L
+        private const val STATS_MS = 10_000L
 
         private val QUIET_METHODS = setOf("absMouseReport", "wheelReport", "keyboardReport", "keypressReport")
 
