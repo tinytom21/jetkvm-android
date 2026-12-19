@@ -17,6 +17,9 @@ import java.util.concurrent.CountDownLatch
  * The texture's buffer is kept at the video's native resolution and the view's transform
  * matrix places it (letterboxed, and later zoomed/panned). That way zooming in shows real
  * remote pixels instead of an upscaled phone-sized copy, and pan/zoom costs no re-render.
+ *
+ * TextureView sets the buffer back to the view's own size whenever the view is created or
+ * resized (the keyboard opening is enough), so [keepNativeBufferSize] puts it back each time.
  */
 class VideoTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
 
@@ -63,7 +66,7 @@ class VideoTextureView(context: Context) : TextureView(context), TextureView.Sur
                 if (w != videoWidth || h != videoHeight) {
                     videoWidth = w
                     videoHeight = h
-                    surfaceTexture?.setDefaultBufferSize(w, h)
+                    keepNativeBufferSize()
                     updateTransform()
                     onVideoSizeChanged?.invoke(w, h)
                 }
@@ -74,8 +77,14 @@ class VideoTextureView(context: Context) : TextureView(context), TextureView.Sur
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
+        super.onSizeChanged(w, h, oldw, oldh) // resets the buffer to the view's size
+        keepNativeBufferSize()
         updateTransform()
+    }
+
+    /** Sets the texture's buffer to the video's own size (the view's transform does the scaling). */
+    private fun keepNativeBufferSize() {
+        if (videoWidth > 0 && videoHeight > 0) surfaceTexture?.setDefaultBufferSize(videoWidth, videoHeight)
     }
 
     private fun updateTransform() {
@@ -92,13 +101,14 @@ class VideoTextureView(context: Context) : TextureView(context), TextureView.Sur
     }
 
     private fun attach(texture: SurfaceTexture) {
-        if (videoWidth > 0) texture.setDefaultBufferSize(videoWidth, videoHeight)
+        keepNativeBufferSize()
         renderer.createEglSurface(texture)
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = attach(surface)
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        keepNativeBufferSize()
         updateTransform()
     }
 
