@@ -38,7 +38,8 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * The hold pop-up: rest one finger still for a moment and a small pill appears beside it with
+ * The hold pop-up: rest one finger still for a moment (0.6 s on a fresh touch, 0.9 s after
+ * moving; any movement starts the wait again) and a small pill appears beside it with
  * "Hold left" and "Right click". "Hold left" keeps the left button down while the thumb lifts
  * and strokes again, so something can be dragged further than one swipe; a tap on the picture
  * (or on the pill) lets go.
@@ -84,7 +85,7 @@ class HoldPill(private val input: InputController, private val density: Float) {
                 if (s != null && s.held && !s.locked) release()
                 if (s != null && !s.held) state = null
                 oneFinger = true
-                restartWait(event)
+                restartWait(event, HOLD_MS)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 oneFinger = false
@@ -93,12 +94,13 @@ class HoldPill(private val input: InputController, private val density: Float) {
             MotionEvent.ACTION_MOVE -> if (oneFinger &&
                 hypot(event.x - anchorX, event.y - anchorY) > STILL_SLOP_DP * density
             ) {
-                // Moving on: an unused offer goes (it comes back on the next rest).
+                // Still moving, even slowly: the wait starts again from here, so the pill only
+                // comes once the finger has truly stopped.
                 if (state?.held == false) {
                     state = null
                     input.interpreter.keepHeldOnLift = false
                 }
-                restartWait(event)
+                restartWait(event, HOLD_AFTER_MOVE_MS)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 oneFinger = false
@@ -125,11 +127,11 @@ class HoldPill(private val input: InputController, private val density: Float) {
         }
     }
 
-    private fun restartWait(event: MotionEvent) {
+    private fun restartWait(event: MotionEvent, delayMs: Long) {
         anchorX = event.x
         anchorY = event.y
         cancelWait()
-        if (enabled && state?.held != true) handler.postDelayed(showSoon, HOLD_MS)
+        if (enabled && state?.held != true) handler.postDelayed(showSoon, delayMs)
     }
 
     private fun cancelWait() {
@@ -175,11 +177,18 @@ class HoldPill(private val input: InputController, private val density: Float) {
     }
 
     private companion object {
+        /** Finger down and not moved at all: a plain long press. */
         const val HOLD_MS = 600L
+        /** Finger moved, then stopped: wait a bit longer, as a pause to aim is normal. */
+        const val HOLD_AFTER_MOVE_MS = 900L
         const val HIDE_MS = 3000L
         const val DRAG_EXTRA_MS = 400L
         const val DROP_MS = 2000L
-        const val STILL_SLOP_DP = 12f
+        /**
+         * How far the finger can drift and still count as resting. Kept small: with a bigger
+         * allowance, slow, careful cursor moves counted as resting and the pill came up mid-move.
+         */
+        const val STILL_SLOP_DP = 4f
     }
 }
 
